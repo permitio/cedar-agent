@@ -1,0 +1,5 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactType": "container_image",
+  "Results": [{ "Packages": [{ "Name": "demo" }] }]
+}

@@ -1,0 +1,104 @@
+name: Continuous integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref ||
+    github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  candidate:
+    # actionlint 1.7.12 requires ./ for a same-commit reusable workflow.
+    uses: ./.github/workflows/candidate.yml # zizmor: ignore[self-repository]
+
+  secrets:
+    name: Scan the new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Gitleaks
+        run: bash .github/scripts/install-tools.sh gitleaks
+      - name: Check the commit range for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-list --count "$BASE..$HEAD_SHA")" -gt 0
+          gitleaks git --no-banner --redact --log-opts="$BASE..$HEAD_SHA"
+
+  review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
+  ci:
+    name: CI
+    needs: [candidate, secrets, review]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every applicable check to pass
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'to_entries | all(
+            if .key == "review" and env.GITHUB_EVENT_NAME == "push" then .value.result == "skipped"
+            else .value.result == "success" end
+          )' <<< "$CHECKS"
+
+  alert:
+    name: Alert on a main failure
+    needs: ci
+    if: >-
+      ${{ always() && github.event_name == 'push' && github.repository == 'permitio/cedar-agent'
+          && needs.ci.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Report the CI failure
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          RESULT: ${{ needs.ci.result }}
+        run: |
+          if [[ ! $WEBHOOK =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            echo '::error::Set PERMITIO_RND_SLACK_WEBHOOK_URL to a valid Slack webhook.'
+            exit 1
+          fi
+          case $RESULT in
+            failure) ended=failed ;;
+            cancelled) ended="was cancelled" ;;
+            *) ended="did not run" ;;
+          esac
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg ended "$ended" --arg url "$url" \
+            '{text: ":rotating_light: cedar-agent CI \($ended) on main. <\($url)|View run>"}' |
+            curl --fail --silent --show-error --max-time 10 --proto '=https' \
+              --header 'Content-Type: application/json' --data-binary @- \
+              --config <(printf 'url = "%s"\n' "$WEBHOOK") >/dev/null

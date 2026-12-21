@@ -1,0 +1,8 @@
+{
+  "runs": [
+    {
+      "tool": { "driver": { "name": "cargo-audit", "rules": [] } },
+      "results": []
+    }
+  ]
+}

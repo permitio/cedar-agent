@@ -1,33 +1,30 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::error::Error;
-use std::str::FromStr;
 
-
-use cedar_policy::{Context, EntityUid, EvaluationError, Request, Response, Entities};
-use cedar_policy_core::authorizer::Decision;
-use cedar_policy_core::parser::err::ParseErrors;
-use cedar_policy_core::entities::EntitiesError;
-
-use rocket::serde::json::serde_json;
-use rocket_okapi::okapi::schemars;
-use rocket_okapi::okapi::schemars::JsonSchema;
+use cedar_policy::{
+    entities_errors::EntitiesError, Context, Decision, Entities, EntityUid, Request, Response,
+};
+use revolt_rocket_okapi::revolt_okapi::schemars::{self, JsonSchema};
+use rocket::serde::json::Value;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct AuthorizationCall {
-    principal: Option<String>,
-    action: Option<String>,
-    resource: Option<String>,
-    context: Option<serde_json::Value>,
-    entities: Option<serde_json::Value>,
-    additional_entities: Option<serde_json::Value>,
-    /// Optional schema in JSON format.
-    /// If present, this will inform the parsing: for instance, it will allow
-    /// `__entity` and `__extn` escapes to be implicit, and it will error if
-    /// attributes have the wrong types (e.g., string instead of integer).
-    /// currently unsupported
-    #[schemars(skip)]
-    policies: Option<String>,
+    /// Cedar principal UID for this request.
+    #[schemars(required)]
+    pub principal: Option<String>,
+    /// Cedar action UID for this request.
+    #[schemars(required)]
+    pub action: Option<String>,
+    /// Cedar resource UID for this request.
+    #[schemars(required)]
+    pub resource: Option<String>,
+    pub context: Option<Value>,
+    /// Replaces the stored entities for this request only. An empty array selects no entities.
+    pub entities: Option<Value>,
+    /// Extends the request's entities, or the stored entities if omitted, without persisting them.
+    /// Conflicting definitions of the same entity UID are rejected.
+    pub additional_entities: Option<Value>,
 }
 
 pub struct AuthorizationRequest {
@@ -37,136 +34,85 @@ pub struct AuthorizationRequest {
 }
 
 impl AuthorizationRequest {
+    #[must_use]
     pub fn new(
         request: Request,
         entities: Option<Entities>,
         additional_entities: Option<Entities>,
-    ) -> AuthorizationRequest {
-        AuthorizationRequest {
+    ) -> Self {
+        Self {
             request,
             entities,
             additional_entities,
         }
     }
 
+    #[must_use]
     pub fn get_entities(self) -> Option<Entities> {
         self.entities
     }
 
-    pub fn get_request_entities(self, stored_entities: Entities) -> Result<(Request, Entities), EntitiesError> {
-        let request_entities = match self.entities {
-            None => stored_entities,
-            Some(ents) => ents.clone()
+    /// Resolve the entity set for a single authorization decision.
+    ///
+    /// # Errors
+    /// Returns an error for conflicting entities or invalid parent relationships.
+    pub fn get_request_entities(
+        self,
+        stored_entities: Entities,
+    ) -> Result<(Request, Entities), Box<EntitiesError>> {
+        let base = self.entities.unwrap_or(stored_entities);
+        let entities = if let Some(extra) = self.additional_entities {
+            base.add_entities(extra.iter().cloned(), None)?
+        } else {
+            base
         };
-        let patched_entities = match self.additional_entities {
-            None => request_entities,
-            Some(ents) => {
-                match Entities::from_entities(request_entities.iter().chain(ents.iter()).cloned()) {
-                    Ok(entities) => entities,
-                    Err(err) => return Err(err)
-                }
-            }
-        };
-        Ok((self.request, patched_entities))
+        Ok((self.request, entities))
     }
 }
 
-fn string_to_euid(optional_str: Option<String>) -> Result<Option<EntityUid>, ParseErrors> {
-    match optional_str {
-        Some(p) => match EntityUid::from_str(&p) {
-            Ok(euid) => Ok(Some(euid)),
-            Err(e) => Err(e),
-        },
-        None => Ok(None),
-    }
+fn uid(value: Option<&str>, field: &str) -> Result<EntityUid, Box<dyn Error>> {
+    let raw = value.ok_or_else(|| format!("Missing {field}"))?;
+    raw.parse()
+        .map_err(|error| format!("Invalid {field}: {error}").into())
 }
 
-impl AuthorizationCall {
-    pub fn new(
-        principal: Option<String>,
-        action: Option<String>,
-        resource: Option<String>,
-        context: Option<rocket::serde::json::Value>,
-        entities: Option<rocket::serde::json::Value>,
-        additional_entities: Option<rocket::serde::json::Value>,
-        policies: Option<String>,
-    ) -> AuthorizationCall {
-        AuthorizationCall {
-            principal,
-            action,
-            resource,
-            context,
-            entities,
-            additional_entities,
-            policies,
-        }
-    }
-}
-
-impl TryInto<AuthorizationRequest> for AuthorizationCall {
+impl TryFrom<AuthorizationCall> for AuthorizationRequest {
     type Error = Box<dyn Error>;
 
-    fn try_into(self) -> Result<AuthorizationRequest, Self::Error> {
-        let principal = match string_to_euid(self.principal) {
-            Ok(p) => p,
-            Err(e) => return Err(e.into()),
-        };
-        let action = match string_to_euid(self.action) {
-            Ok(a) => a,
-            Err(e) => return Err(e.into()),
-        };
-        let resource = match string_to_euid(self.resource) {
-            Ok(r) => r,
-            Err(e) => return Err(e.into()),
-        };
-        let entities = match self.entities {
-            Some(et) => match Entities::from_json_value(et, None) {
-                Ok(et) => {
-                    Some(et)
-                },
-                Err(e) => return Err(e.into()),
-            },
-            None => None,
-        };
-        let additional_entities = match self.additional_entities {
-            Some(et) => match Entities::from_json_value(et, None) {
-                Ok(et) => Some(et),
-                Err(e) => return Err(e.into()),
-            },
-            None => None,
-        };
-        let context = match self.context {
-            Some(c) => match Context::from_json_value(c, None) {
-                Ok(c) => c,
-                Err(e) => return Err(e.into()),
-            },
-            None => Context::empty(),
-        };
-        Ok(AuthorizationRequest::new(
-            Request::new(principal, action, resource, context),
-            entities,
-            additional_entities,
-        ))
+    fn try_from(call: AuthorizationCall) -> Result<Self, Self::Error> {
+        let context = call
+            .context
+            .map(|json| Context::from_json_value(json, None).map_err(Box::new))
+            .transpose()?
+            .unwrap_or_else(Context::empty);
+        let request = Request::new(
+            uid(call.principal.as_deref(), "principal")?,
+            uid(call.action.as_deref(), "action")?,
+            uid(call.resource.as_deref(), "resource")?,
+            context,
+            None,
+        )?;
+        let parse = |json| Entities::from_json_value(json, None).map_err(Box::new);
+        Ok(Self {
+            request,
+            entities: call.entities.map(parse).transpose()?,
+            additional_entities: call.additional_entities.map(parse).transpose()?,
+        })
     }
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub enum DecisionRef {
     Allow,
-    /// The `Authorizer` determined that the query should be denied.
-    /// This is also returned if sufficiently fatal errors are encountered such
-    /// that no decision could be safely reached; for example, errors parsing
-    /// the policies.
     Deny,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct DiagnosticsRef {
-    /// `PolicyId`s of the policies that contributed to the decision.
-    /// If no policies applied to the query, this set will be empty.
-    reason: HashSet<String>,
-    /// list of error messages which occurred
-    errors: HashSet<String>,
+    /// IDs of the policies that contributed to the decision.
+    reason: BTreeSet<String>,
+    /// Evaluation errors encountered while computing the decision.
+    errors: BTreeSet<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -175,36 +121,24 @@ pub struct AuthorizationAnswer {
     diagnostics: DiagnosticsRef,
 }
 
-impl Into<Response> for AuthorizationAnswer {
-    fn into(self) -> Response {
-        Response::new(
-            match self.decision {
-                DecisionRef::Allow => Decision::Allow,
-                DecisionRef::Deny => Decision::Deny,
-            },
-            HashSet::from_iter(
-                self.diagnostics
-                    .reason
-                    .iter()
-                    .map(|r| cedar_policy::PolicyId::from_str(r).unwrap()),
-            ),
-            self.diagnostics.errors,
-        )
-    }
-}
-
 impl From<Response> for AuthorizationAnswer {
     fn from(value: Response) -> Self {
-        AuthorizationAnswer {
+        Self {
             decision: match value.decision() {
                 Decision::Allow => DecisionRef::Allow,
                 Decision::Deny => DecisionRef::Deny,
             },
             diagnostics: DiagnosticsRef {
-                reason: HashSet::from_iter(value.diagnostics().reason().map(|r| r.to_string())),
-                errors: HashSet::from_iter(value.diagnostics().errors().map(|e| match e {
-                    EvaluationError::StringMessage(e) => e,
-                })),
+                reason: value
+                    .diagnostics()
+                    .reason()
+                    .map(ToString::to_string)
+                    .collect(),
+                errors: value
+                    .diagnostics()
+                    .errors()
+                    .map(ToString::to_string)
+                    .collect(),
             },
         }
     }

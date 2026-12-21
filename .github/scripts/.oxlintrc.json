@@ -1,0 +1,16 @@
+{
+  "plugins": ["typescript", "import", "unicorn"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "max-params": ["error", 5],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [{ "group": [".", "..", "./**", "../**"], "message": "Use #scripts/ imports." }]
+      }
+    ]
+  }
+}

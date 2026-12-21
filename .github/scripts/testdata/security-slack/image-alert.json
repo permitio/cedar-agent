@@ -1,0 +1,17 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactType": "container_image",
+  "Results": [
+    {
+      "Packages": [{ "Name": "demo" }],
+      "Vulnerabilities": [
+        {
+          "PkgName": "demo",
+          "VulnerabilityID": "CVE-0000-1234",
+          "Severity": "CRITICAL",
+          "Description": "planted"
+        }
+      ]
+    }
+  ]
+}

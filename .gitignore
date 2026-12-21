@@ -10,3 +10,19 @@ target/
 *.pdb
 
 .idea/
+
+# Secrets and local settings
+.env*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+credentials*
+*.tfstate*
+.npmrc
+.pypirc
+
+# Workflow tests
+node_modules/
+slack-previews/

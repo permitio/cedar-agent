@@ -1,44 +1,30 @@
+use revolt_rocket_okapi::gen::OpenApiGenerator;
+use revolt_rocket_okapi::revolt_okapi::openapi3::{MediaType, RefOr, Response, Responses};
+
 use crate::errors::response::ErrorResponse;
-use rocket_okapi::gen::OpenApiGenerator;
-use rocket_okapi::okapi;
-use rocket_okapi::okapi::openapi3::MediaType;
 
-/// Create my custom response
-///
-/// Putting this in a separate function somewhere will resolve issues like
-/// <https://github.com/GREsau/okapi/issues/57>
-pub fn bad_request_response(gen: &mut OpenApiGenerator) -> okapi::openapi3::Response {
-    let schema = gen.json_schema::<ErrorResponse>();
-    okapi::openapi3::Response {
-        description: "\
-        # 400 Bad Request\n\
-        The request given is wrongly formatted or data was missing. \
-        "
-        .to_owned(),
-        content: okapi::map! {
-            "application/json".to_owned() => MediaType {
-                schema: Some(schema),
-                ..Default::default()
-            }
-        },
-        ..Default::default()
+pub fn responses(gen: &mut OpenApiGenerator) -> Responses {
+    let mut responses = Responses::default();
+    for (code, title) in [
+        ("400", "Invalid request"),
+        ("401", "Unauthorized"),
+        ("404", "Resource not found"),
+        ("409", "Duplicate policy ID"),
+    ] {
+        let mut response = Response {
+            description: title.to_owned(),
+            ..Response::default()
+        };
+        response.content.insert(
+            "application/json".to_owned(),
+            MediaType {
+                schema: Some(gen.json_schema::<ErrorResponse>()),
+                ..MediaType::default()
+            },
+        );
+        responses
+            .responses
+            .insert(code.to_owned(), RefOr::Object(response));
     }
-}
-
-pub fn unauthorized_response(gen: &mut OpenApiGenerator) -> okapi::openapi3::Response {
-    let schema = gen.json_schema::<ErrorResponse>();
-    okapi::openapi3::Response {
-        description: "\
-        # 401 Unauthorized\n\
-        The authentication given was incorrect or insufficient. \
-        "
-        .to_owned(),
-        content: okapi::map! {
-            "application/json".to_owned() => MediaType {
-                schema: Some(schema),
-                ..Default::default()
-            }
-        },
-        ..Default::default()
-    }
+    responses
 }

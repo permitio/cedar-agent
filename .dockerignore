@@ -1,0 +1,5 @@
+*
+!src/
+!Cargo.toml
+!Cargo.lock
+!target/*/release/cedar-agent

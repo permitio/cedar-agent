@@ -1,14 +1,14 @@
-use std::borrow::Borrow;
+use cedar_policy::PolicySetError;
 
+use revolt_rocket_okapi::openapi;
 use rocket::response::status;
 use rocket::serde::json::Json;
 use rocket::{delete, get, post, put, State};
-use rocket_okapi::openapi;
 
 use crate::authn::ApiKey;
 use crate::errors::response::AgentError;
 use crate::schemas::policies as schemas;
-use crate::services::policies::errors::PolicyStoreError;
+
 use crate::services::policies::PolicyStore;
 use crate::services::schema::SchemaStore;
 
@@ -28,7 +28,7 @@ pub async fn get_policy(
     id: String,
     policy_store: &State<Box<dyn PolicyStore>>,
 ) -> Result<Json<schemas::Policy>, AgentError> {
-    match policy_store.get_policy(id.borrow()).await {
+    match policy_store.get_policy(&id).await {
         Ok(policy) => Ok(Json::from(policy)),
         Err(_) => Err(AgentError::NotFound {
             id,
@@ -48,22 +48,21 @@ pub async fn create_policy(
     let policy = policy.into_inner();
     let schema = schema_store.get_cedar_schema().await;
 
-    let added_policy = policy_store.create_policy(policy.borrow(), schema).await;
-    match added_policy {
-        Ok(p) => Ok(Json::from(p)),
-        Err(e) => {
-            if let Some(PolicyStoreError::PolicyInvalid(_, reason)) = e.downcast_ref::<PolicyStoreError>() {
-                Err(AgentError::BadRequest {
-                    reason: reason.clone()
-                })
-            } else {
-                Err(AgentError::Duplicate {
+    policy_store
+        .create_policy(&policy, schema)
+        .await
+        .map(Json)
+        .map_err(|error| {
+            if let Some(PolicySetError::AlreadyDefined(_)) = error.downcast_ref::<PolicySetError>()
+            {
+                AgentError::Duplicate {
                     id: policy.id,
                     object: "policy",
-                })
+                }
+            } else {
+                AgentError::bad_request(error)
             }
-        },
-    }
+        })
 }
 
 #[openapi]
@@ -76,16 +75,11 @@ pub async fn update_policies(
 ) -> Result<Json<Vec<schemas::Policy>>, AgentError> {
     let schema = schema_store.get_cedar_schema().await;
 
-    let updated_policy = policy_store.update_policies(
-        policy.into_inner(),
-        schema
-    ).await;
-    match updated_policy {
-        Ok(p) => Ok(Json::from(p)),
-        Err(e) => Err(AgentError::BadRequest {
-            reason: e.to_string(),
-        }),
-    }
+    policy_store
+        .update_policies(policy.into_inner(), schema)
+        .await
+        .map(Json)
+        .map_err(AgentError::bad_request)
 }
 
 #[openapi]
@@ -99,18 +93,11 @@ pub async fn update_policy(
 ) -> Result<Json<schemas::Policy>, AgentError> {
     let schema = schema_store.get_cedar_schema().await;
 
-    let updated_policy = policy_store.update_policy(
-        id,
-        policy.into_inner(),
-        schema
-    ).await;
-
-    match updated_policy {
-        Ok(p) => Ok(Json::from(p)),
-        Err(err) => Err(AgentError::BadRequest {
-            reason: err.to_string(),
-        }),
-    }
+    policy_store
+        .update_policy(id, policy.into_inner(), schema)
+        .await
+        .map(Json)
+        .map_err(AgentError::bad_request)
 }
 
 #[openapi]
@@ -120,7 +107,7 @@ pub async fn delete_policy(
     id: String,
     policy_store: &State<Box<dyn PolicyStore>>,
 ) -> Result<status::NoContent, AgentError> {
-    match policy_store.delete_policy(id.borrow()).await {
+    match policy_store.delete_policy(&id).await {
         Ok(_p) => Ok(status::NoContent),
         Err(_err) => Err(AgentError::NotFound {
             id,

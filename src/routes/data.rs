@@ -1,8 +1,8 @@
 use rocket::response::status;
 
+use revolt_rocket_okapi::openapi;
 use rocket::serde::json::Json;
 use rocket::{delete, get, put, State};
-use rocket_okapi::openapi;
 
 use crate::authn::ApiKey;
 use crate::errors::response::AgentError;
@@ -28,12 +28,11 @@ pub async fn update_entities(
 ) -> Result<Json<schemas::Entities>, AgentError> {
     let schema = schema_store.get_cedar_schema().await;
 
-    match data_store.update_entities(entities.into_inner(), schema).await {
-        Ok(entities) => Ok(Json::from(entities)),
-        Err(err) => Err(AgentError::BadRequest {
-            reason: err.to_string(),
-        }),
-    }
+    data_store
+        .update_entities(entities.into_inner(), schema)
+        .await
+        .map(Json)
+        .map_err(AgentError::bad_request)
 }
 
 #[openapi]

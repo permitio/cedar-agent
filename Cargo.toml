@@ -1,26 +1,50 @@
 [package]
 name = "cedar-agent"
-# This update dynamically via CI
 version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 readme = "README.md"
-homepage = "https://github.com/permitio/cedar-agent"
-description = "Cedar-Agent is an HTTP server designed to efficiently manage a policy store and a data store. It provides a seamless integration with Cedar, a language for defining permissions as policies."
+description = "HTTP server for managing Cedar policies and entities and evaluating permissions."
 repository = "https://github.com/permitio/cedar-agent"
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+include = [
+    "/src/**",
+    "/tests/**",
+    "/examples/*.json",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/README.md",
+]
 
 [dependencies]
-async-lock = "2.7.0"
-async-trait = "0.1.68"
-cedar-policy = "2.4.2"
-cedar-policy-core = "2.4.2"
-clap = { version = "4.2.5", features = ["derive"] }
+async-trait = "0.1.92"
+cedar-policy = "4.16.0"
+clap = { version = "4.6.10", features = ["derive"] }
 envy = "0.4.2"
-log = "0.4.17"
-log4rs = "1.2.0"
-rocket = "0.5.0"
-rocket_okapi = { version = "0.8.0", features = ["swagger", "rapidoc"] }
-serde = "1.0.160"
-thiserror = "1.0.40"
-tokio = "1.28.0"
+rocket = { version = "0.5.4", features = ["json"] }
+# Upstream rocket_okapi pins Rocket 0.5.1, which still pulls vulnerable h2 0.3.
+revolt_rocket_okapi = { version = "=0.10.0", features = ["swagger", "rapidoc"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["fs", "sync"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "deny"
+panic_in_result_fn = "deny"
+unimplemented = "deny"
+allow_attributes = "deny"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+await_holding_lock = "deny"
+large_futures = "deny"
+exit = "deny"
+mem_forget = "deny"
+module_name_repetitions = "allow"
+similar_names = "allow"
