@@ -34,24 +34,24 @@ jobs:
           cargo deny --locked check
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: .github/scripts/package.json
+          node-version-file: package.json
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         env:
           npm_config_ignore_scripts: 'true'
         with:
-          package_json_file: .github/scripts/package.json
+          package_json_file: package.json
       - name: Audit and install workflow tools
-        working-directory: .github/scripts
         run: |
           pnpm audit --audit-level=moderate
           pnpm install --frozen-lockfile --ignore-scripts
       - name: Check formatting, lint, types, spelling, secrets and workflows
-        run: .github/scripts/node_modules/.bin/prek run --all-files --show-diff-on-failure
+        run: pnpm exec prek run --all-files --show-diff-on-failure
       - name: Check packaged files with the workflow dependencies installed
         run: |
           cargo package --locked --list > "$RUNNER_TEMP/crate-files"
-          if grep -E '^\.github/|(^|/)node_modules/' "$RUNNER_TEMP/crate-files"; then
+          if grep -E '^\.github/|(^|/)node_modules/|^(package\.json|pnpm-.*\.yaml)$' \
+            "$RUNNER_TEMP/crate-files"; then
             echo "::error::The crate includes workflow tooling."
             exit 1
           fi
@@ -62,7 +62,7 @@ jobs:
             }
           done
       - name: Exercise workflow gates and notification payloads
-        run: pnpm --dir .github/scripts test
+        run: pnpm test
       - name: Check actions for known advisories
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:

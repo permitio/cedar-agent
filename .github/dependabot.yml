@@ -2,7 +2,6 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
-    versioning-strategy: increase
     schedule:
       interval: weekly
       day: monday
@@ -39,7 +38,11 @@ updates:
         applies-to: security-updates
         patterns: ['*']
   - package-ecosystem: npm
-    directory: /.github/scripts
+    directory: /
+    # Upgrade Node and its type definitions together.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     schedule:
       interval: weekly
       day: monday

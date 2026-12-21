@@ -1,2 +1,2 @@
 [files]
-extend-exclude = ["Cargo.lock", ".github/scripts/pnpm-lock.yaml"]
+extend-exclude = ["Cargo.lock", "pnpm-lock.yaml"]

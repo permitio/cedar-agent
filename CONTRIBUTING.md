@@ -8,15 +8,15 @@ Start with the [local example](README.md#try-an-authorization-check) and the
 
 Install rustup. The [toolchain file](rust-toolchain.toml) selects Rust, rustfmt and Clippy.
 The application builds and runs with Cargo. For the GitHub Actions checks, use Node.js 24.24.0
-and pnpm 12.29.0 as pinned in [.github/scripts/package.json](.github/scripts/package.json).
+and pnpm 12.29.0 as pinned in [package.json](package.json). Run pnpm from the repository root.
 The notification tests also use Git, Bash, curl and jq. They intercept network calls locally.
 
 ```sh
 cargo fetch --locked
 cargo build --locked
-pnpm --dir .github/scripts audit --audit-level=moderate
-pnpm --dir .github/scripts install --frozen-lockfile --ignore-scripts
-.github/scripts/node_modules/.bin/prek install
+pnpm audit --audit-level=moderate
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm exec prek install
 ```
 
 The first hook run downloads pinned tools. The pre-commit configuration includes spell checking,
@@ -33,8 +33,8 @@ The Rust tests use local fixtures. They need no service credentials.
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
-pnpm --dir .github/scripts test
-.github/scripts/node_modules/.bin/prek run --all-files
+pnpm test
+pnpm exec prek run --all-files
 ```
 
 To reproduce the dependency gates, install cargo-audit and cargo-deny using the versions in
