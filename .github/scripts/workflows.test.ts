@@ -37,6 +37,37 @@ function read(file: string): Workflow {
 const ci = read('ci.yml');
 const release = read('build_release.yml');
 
+const dependabot = parse(readFileSync(join(directory, '..', 'dependabot.yml'), 'utf8')) as {
+  updates: {
+    'package-ecosystem': string;
+    directory: string;
+    'versioning-strategy'?: string;
+    ignore?: { 'dependency-name': string; 'update-types': string[] }[];
+  }[];
+};
+
+test('Cargo uses the default Dependabot versioning strategy', () => {
+  const cargo = dependabot.updates.find((entry) => entry['package-ecosystem'] === 'cargo');
+  assert.equal(cargo?.directory, '/');
+  assert.equal(cargo['versioning-strategy'] ?? 'auto', 'auto');
+});
+
+test('Dependabot tracks private workflow tools at the root and keeps Node types aligned', () => {
+  const npm = dependabot.updates.find((entry) => entry['package-ecosystem'] === 'npm');
+  assert.equal(npm?.directory, '/');
+  assert.deepEqual(npm.ignore, [
+    { 'dependency-name': '@types/node', 'update-types': ['version-update:semver-major'] },
+  ]);
+  const manifest = join(import.meta.dirname, '..', '..', 'package.json');
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as {
+    private: boolean;
+    engines: { node: string };
+    devDependencies: { '@types/node': string };
+  };
+  assert.equal(pkg.private, true);
+  assert.equal(pkg.devDependencies['@types/node'].split('.')[0], pkg.engines.node.split('.')[0]);
+});
+
 test('every PR runs the CI aggregate with all gates and no path filters', () => {
   assert.deepEqual(ci.on, { pull_request: null, push: { branches: ['main'] } });
   const aggregate = ci.jobs['ci'];
@@ -106,6 +137,10 @@ for (const file of readdirSync(directory).filter((path) => /\.ya?ml$/u.test(path
         }
         if (step.uses.startsWith('actions/setup-node@')) {
           assert.equal(step.with?.['package-manager-cache'], false, id);
+          assert.equal(step.with?.['node-version-file'], 'package.json', id);
+        }
+        if (step.uses.startsWith('pnpm/action-setup@')) {
+          assert.equal(step.with?.['package_json_file'] ?? 'package.json', 'package.json', id);
         }
       }
     }

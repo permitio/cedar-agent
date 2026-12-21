@@ -47,24 +47,24 @@ repos:
       - id: lockfile
         name: Check the frozen CI tools lockfile
         entry: >-
-          pnpm --dir .github/scripts install --offline --lockfile-only
+          pnpm install --offline --lockfile-only
           --frozen-lockfile --ignore-scripts
         language: system
         pass_filenames: false
         always_run: true
       - id: lint-ci
         name: Lint CI scripts
-        entry: pnpm --dir .github/scripts run lint
+        entry: pnpm run lint
         language: system
         pass_filenames: false
       - id: format-ci
         name: Check CI script formatting
-        entry: pnpm --dir .github/scripts run format:check
+        entry: pnpm run format:check
         language: system
         pass_filenames: false
       - id: types-ci
         name: Type-check CI scripts
-        entry: pnpm --dir .github/scripts run typecheck
+        entry: pnpm run typecheck
         language: system
         pass_filenames: false
       - id: workflows

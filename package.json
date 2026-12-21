@@ -1,0 +1,26 @@
+{
+  "name": "cedar-agent-workflow-checks",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#scripts/*": "./.github/scripts/*.ts"
+  },
+  "scripts": {
+    "lint": "oxlint --deny-warnings -c .github/scripts/.oxlintrc.json .github/scripts",
+    "format:check": "oxfmt --check -c .github/scripts/.oxfmtrc.json '.github/scripts/*.ts'",
+    "typecheck": "tsc -p .github/scripts",
+    "test": "node --test .github/scripts/*.test.ts"
+  },
+  "devDependencies": {
+    "@j178/prek": "0.6.1",
+    "@types/node": "24.19.5",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": "24.24.0"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

@@ -6,8 +6,7 @@
   `cargo clippy --locked --all-targets --all-features -- -D warnings` before committing.
   Run `cargo audit` and `cargo deny --locked check` for dependency changes.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the workflow tools and Git hooks.
-  Run `.github/scripts/node_modules/.bin/prek run --all-files` and
-  `pnpm --dir .github/scripts test`. Keep notification tests offline.
+  Run `pnpm exec prek run --all-files` and `pnpm test`. Keep notification tests offline.
 - Keep the HTTP routes, OpenAPI descriptions and example JSON in sync. Test authorization
   decisions and validation failures. In particular, `entities` and `additional_entities`
   must affect only the current request.
