@@ -48,6 +48,19 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
       - name: Check formatting, lint, types, spelling, secrets and workflows
         run: .github/scripts/node_modules/.bin/prek run --all-files --show-diff-on-failure
+      - name: Check packaged files with the workflow dependencies installed
+        run: |
+          cargo package --locked --list > "$RUNNER_TEMP/crate-files"
+          if grep -E '^\.github/|(^|/)node_modules/' "$RUNNER_TEMP/crate-files"; then
+            echo "::error::The crate includes workflow tooling."
+            exit 1
+          fi
+          git ls-files tests 'examples/*.json' | while read -r file; do
+            grep -Fxq "$file" "$RUNNER_TEMP/crate-files" || {
+              echo "::error::Missing test or example file: $file"
+              exit 1
+            }
+          done
       - name: Exercise workflow gates and notification payloads
         run: pnpm --dir .github/scripts test
       - name: Check actions for known advisories
