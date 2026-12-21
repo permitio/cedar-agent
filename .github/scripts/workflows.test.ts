@@ -42,6 +42,8 @@ const dependabot = parse(readFileSync(join(directory, '..', 'dependabot.yml'), '
     'package-ecosystem': string;
     directory: string;
     'versioning-strategy'?: string;
+    cooldown: Record<string, number>;
+    'commit-message': { 'prefix-development'?: string };
     ignore?: { 'dependency-name': string; 'update-types': string[] }[];
   }[];
 };
@@ -50,6 +52,27 @@ test('Cargo uses the default Dependabot versioning strategy', () => {
   const cargo = dependabot.updates.find((entry) => entry['package-ecosystem'] === 'cargo');
   assert.equal(cargo?.directory, '/');
   assert.equal(cargo['versioning-strategy'] ?? 'auto', 'auto');
+});
+
+test('Dependabot uses only supported cooldowns for each ecosystem', () => {
+  const defaults = { 'default-days': 7 };
+  const semver = { ...defaults, 'semver-major-days': 14 };
+  const cooldowns = dependabot.updates.map((entry) => [entry['package-ecosystem'], entry.cooldown]);
+  assert.deepEqual(Object.fromEntries(cooldowns), {
+    cargo: semver,
+    docker: defaults,
+    npm: semver,
+    'github-actions': defaults,
+    'pre-commit': defaults,
+  });
+});
+
+test('only npm distinguishes development dependencies in commit prefixes', () => {
+  for (const entry of dependabot.updates) {
+    const ecosystem = entry['package-ecosystem'];
+    const prefix = entry['commit-message']['prefix-development'];
+    assert.equal(prefix, ecosystem === 'npm' ? 'deps-dev' : undefined, ecosystem);
+  }
 });
 
 test('Dependabot tracks private workflow tools at the root and keeps Node types aligned', () => {
