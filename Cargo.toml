@@ -6,7 +6,7 @@ license = "Apache-2.0"
 readme = "README.md"
 description = "HTTP server for managing Cedar policies and entities and evaluating permissions."
 repository = "https://github.com/permitio/cedar-agent"
-include = ["src/**", "Cargo.toml", "Cargo.lock", "LICENSE", "README.md"]
+include = ["src/**", "examples/*.json", "Cargo.toml", "Cargo.lock", "LICENSE", "README.md"]
 
 [dependencies]
 async-trait = "0.1.92"
@@ -35,7 +35,7 @@ todo = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 await_holding_lock = "deny"
-large_futures = "warn"
+large_futures = "deny"
 exit = "deny"
 mem_forget = "deny"
 module_name_repetitions = "allow"
