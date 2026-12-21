@@ -1,0 +1,24 @@
+{
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "cargo-audit",
+          "rules": [
+            { "id": "RUSTSEC-0000-0001", "properties": { "security-severity": "7.1" } }
+          ]
+        }
+      },
+      "results": [
+        {
+          "level": "error",
+          "ruleId": "RUSTSEC-0000-0001",
+          "partialFingerprints": {
+            "cargo-audit/advisory-fingerprint": "RUSTSEC-0000-0001:demo-crate:1.2.0"
+          },
+          "message": { "text": "planted" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+engineStrict: true
+ignoreScripts: true
+minimumReleaseAge: 10080
+savePrefix: ''
+pmOnFail: error

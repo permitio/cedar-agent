@@ -1,0 +1,153 @@
+name: Validate Cedar Agent
+
+on:
+  workflow_call:
+    outputs:
+      artifact:
+        value: ${{ jobs.image.outputs.artifact }}
+      sha256:
+        value: ${{ jobs.image.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  checks:
+    name: Audit, lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check RustSec advisories, licenses, sources and dependency policy
+        run: |
+          .github/scripts/install-tools.sh cargo-audit cargo-deny
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          cargo audit --json > "$RUNNER_TEMP/audit.json"
+          jq -e '.lockfile."dependency-count" > 0 and .vulnerabilities.count == 0' \
+            "$RUNNER_TEMP/audit.json"
+          cargo deny --locked check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        env:
+          npm_config_ignore_scripts: 'true'
+        with:
+          package_json_file: .github/scripts/package.json
+      - name: Audit and install workflow tools
+        working-directory: .github/scripts
+        run: |
+          pnpm audit --audit-level=moderate
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check formatting, lint, types, spelling, secrets and workflows
+        run: .github/scripts/node_modules/.bin/prek run --all-files --show-diff-on-failure
+      - name: Exercise workflow gates and notification payloads
+        run: pnpm --dir .github/scripts test
+      - name: Check actions for known advisories
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: '1.33.1'
+          online-audits: true
+          advanced-security: false
+          strict-collection: true
+      - name: Require non-empty offline test runs with no ignored cases
+        run: |
+          cargo fetch --locked
+          cargo test --frozen --all-features | tee "$RUNNER_TEMP/tests.log"
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/tests.log"
+          if grep -Eq '; [1-9][0-9]* ignored' "$RUNNER_TEMP/tests.log"; then exit 1; fi
+
+  binary:
+    name: Build Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile a native Linux binary from the lockfile
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$ARCH"
+          cargo build --locked --release --bin cedar-agent
+          tar --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 \
+            -C target/release -cf - cedar-agent |
+            gzip -n > "cedar-agent-$ARCH-unknown-linux-gnu.tar.gz"
+      - name: Compile a static container binary with an embedded dependency inventory
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          .github/scripts/install-tools.sh cargo-auditable
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          target="$ARCH-unknown-linux-musl"
+          rustup target add "$target"
+          # psm builds native assembly with the runner's C compiler.
+          TARGET_CC=cc cargo auditable build --locked --release --target "$target" --bin cedar-agent
+          cp "target/$target/release/cedar-agent" "container-$ARCH"
+          file "container-$ARCH" | grep -E 'statically linked|static-pie linked'
+      - name: Verify the portable source crate once
+        if: matrix.arch == 'x86_64'
+        run: cargo package --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            cedar-agent-*.tar.gz
+            container-*
+            target/package/cedar-agent-*.crate
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  image:
+    name: Build and scan both Linux platforms
+    needs: [checks, binary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-id }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - name: Install Trivy
+        run: .github/scripts/install-tools.sh trivy
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
+          driver-opts: "image=moby/buildkit:v0.35.2@sha256:\
+            806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+      - name: Scan the exact multi-platform archive and create both SBOMs
+        id: build
+        run: .github/scripts/build-image.sh
+      - name: Save the tested release inputs
+        id: save
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error

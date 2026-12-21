@@ -1,244 +1,92 @@
-use std::path::PathBuf;
-
-use crate::services::utils;
 use std::error::Error;
+use std::path::PathBuf;
 
 use cedar_agent::data::load_from_file::load_entities_from_file;
 use cedar_agent::data::memory::MemoryDataStore;
-use cedar_agent::schemas::authorization::AuthorizationCall;
-use cedar_agent::schemas::authorization::AuthorizationRequest;
+use cedar_agent::schemas::authorization::{AuthorizationCall, AuthorizationRequest};
 use cedar_agent::DataStore;
 use cedar_policy::Entities;
+use rocket::serde::json::{serde_json::json, Value};
+
+use crate::services::utils;
 
 #[tokio::test]
-async fn memory_tests() {
+async fn failed_entity_update_keeps_previous_data() -> Result<(), Box<dyn Error>> {
     let store = MemoryDataStore::new();
-
-    let entities = store.get_entities().await;
-    assert_eq!(entities.len(), 0);
-    let updated_entities = store.update_entities(utils::entities(), None).await.unwrap();
-    assert_eq!(updated_entities.len(), 8);
-
-    let error_entities = store.update_entities(utils::parse_error_entities(), None).await;
-    assert!(error_entities.is_err());
+    assert!(store.get_entities().await.is_empty());
+    let updated = store.update_entities(utils::entities()?, None).await?;
+    assert_eq!(updated.len(), 8);
+    let failed = store
+        .update_entities(utils::parse_error_entities()?, None)
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(store.get_entities().await.len(), 8);
     store.delete_entities().await;
-    let entities = store.get_entities().await;
-    assert_eq!(entities.len(), 0);
+    assert!(store.get_entities().await.is_empty());
+    assert_eq!(store.entities().await, Entities::empty());
+    Ok(())
 }
 
 #[tokio::test]
-async fn test_load_entities_from_file() {
-    let entities = load_entities_from_file(PathBuf::from("./examples/data.json"))
-        .await
-        .unwrap();
+async fn load_entities_from_json() -> Result<(), Box<dyn Error>> {
+    let entities = load_entities_from_file(PathBuf::from("examples/data.json")).await?;
     assert_eq!(entities.len(), 12);
+    for path in [
+        "examples/missing.json",
+        "README.md",
+        "missing",
+        "examples/schema.json",
+    ] {
+        let result = load_entities_from_file(path.into()).await;
+        let error = result.err().ok_or("Expected invalid file to be rejected")?;
+        assert!(error.to_string().contains(path));
+    }
+    Ok(())
 }
 
-#[tokio::test]
-async fn test_load_empty_entities_from_authz_call() {
-
-    let entities: String = String::from("[]");
-
-    let query = make_authz_call(entities);
-
-    match query {
-        Ok(req) => assert_eq!(req.get_entities().unwrap(), Entities::empty()),
-        _ => assert!(false),
-    };
-}
-
-#[tokio::test]
-async fn test_load_no_entities_from_authz_call() {
-
-    let query = make_authz_call_no_entities();
-
-    match query {
-        Ok(req) => assert_eq!(req.get_entities(), None),
-        _ => assert!(false),
-    };
-}
-
-
-#[tokio::test]
-async fn test_load_entities_from_authz_call() {
-
-    let entities: String = r#"
-    [
-        {
-            "attrs": {},
-            "parents": [
-                {
-                    "id": "Admin",
-                    "type": "Role"
-                }
-            ],
-            "uid": {
-                "id": "admin.1@domain.com",
-                "type": "User"
-            }
-        },
-        {
-            "attrs": {},
-            "parents": [],
-            "uid": {
-                "id": "delete",
-                "type": "Action"
-            }
-        }
-    ]
-    "#
-    .to_string();
-
-    let query = make_authz_call(entities);
-
-    match query {
-        Ok(req) => {
-            assert_ne!(req.get_entities(), None);
-        },
-        _ => assert!(false)
-    };
-}
-
-#[tokio::test]
-async fn test_combine_entities_with_additional_entities(){
-    let stored_entities: String = r#"
-    [
-        {
-            "attrs": {},
-            "parents": [
-                {
-                    "id": "Admin",
-                    "type": "Role"
-                }
-            ],
-            "uid": {
-                "id": "admin.1@domain.com",
-                "type": "User"
-            }
-        },
-        {
-            "attrs": {},
-            "parents": [],
-            "uid": {
-                "id": "delete",
-                "type": "Action"
-            }
-        }
-    ]
-    "#
-    .to_string();
-
-    let additional_entities: String = r#"
-    [
-        {
-            "attrs": {},
-            "parents": [],
-            "uid": {
-                "id": "Admin",
-                "type": "Role"
-            }
-        }
-    ]
-    "#.to_string();
-
-    let expected_result: String = r#"
-    [
-        {
-            "attrs": {},
-            "parents": [
-                {
-                    "id": "Admin",
-                    "type": "Role"
-                }
-            ],
-            "uid": {
-                "id": "admin.1@domain.com",
-                "type": "User"
-            }
-        },
-        {
-            "attrs": {},
-            "parents": [],
-            "uid": {
-                "id": "delete",
-                "type": "Action"
-            }
-        },
-        {
-            "attrs": {},
-            "parents": [],
-            "uid": {
-                "id": "Admin",
-                "type": "Role"
-            }
-        }
-    ]
-    "#.to_string();
-
-    let query = make_authz_call_with_additional_entities(additional_entities);
-
-    match query {
-        Ok(req) => {
-            match req.get_request_entities(Entities::from_json_str(&stored_entities, None).unwrap()) {
-                Ok((_request, entities)) => {
-                    assert_eq!(entities, Entities::from_json_str(&expected_result, None).unwrap())
-                },
-                _ => assert!(false)
-            };
-        },
-        _ => assert!(false)
-    };
-}
-
-fn make_authz_call_no_entities() -> Result<AuthorizationRequest, Box<dyn Error>> {
-    let principal: Option<String> = Some("User::\"Test\"".to_string());
-    let action: Option<String> = Some("Action::\"Delete\"".to_string());
-    let resource: Option<String> = Some("Document::\"cedar-agent.pdf\"".to_string());
-
-    let authorization_call = AuthorizationCall::new(
-        principal,
-        action,
-        resource,
-        None,
-        None,
-        None,
-        None,
-    );
-    return authorization_call.try_into();
-}
-
-fn make_authz_call(entities: String) -> Result<AuthorizationRequest, Box<dyn Error>> {
-    let principal: Option<String> = Some("User::\"Test\"".to_string());
-    let action: Option<String> = Some("Action::\"Delete\"".to_string());
-    let resource: Option<String> = Some("Document::\"cedar-agent.pdf\"".to_string());
-
-    let authorization_call = AuthorizationCall::new(
-        principal,
-        action,
-        resource,
-        None,
-        rocket::serde::json::from_str(&entities).unwrap(),
-        None,
-        None,
-    );
-    return authorization_call.try_into();
-}
-
-fn make_authz_call_with_additional_entities(
-    additional_entities: String
+fn query(
+    entities: Option<Value>,
+    additional_entities: Option<Value>,
 ) -> Result<AuthorizationRequest, Box<dyn Error>> {
-    let principal: Option<String> = Some("User::\"Test\"".to_string());
-    let action: Option<String> = Some("Action::\"Delete\"".to_string());
-    let resource: Option<String> = Some("Document::\"cedar-agent.pdf\"".to_string());
+    AuthorizationCall {
+        principal: Some(r#"User::"Test""#.into()),
+        action: Some(r#"Action::"Delete""#.into()),
+        resource: Some(r#"Document::"cedar-agent.pdf""#.into()),
+        context: None,
+        entities,
+        additional_entities,
+    }
+    .try_into()
+}
 
-    let authorization_call = AuthorizationCall::new(
-        principal,
-        action,
-        resource,
-        None,
-        None,
-        rocket::serde::json::from_str(&additional_entities).unwrap(),
-        None,
+#[test]
+fn omitted_and_empty_entities_are_distinct() -> Result<(), Box<dyn Error>> {
+    assert_eq!(query(None, None)?.get_entities(), None);
+    assert_eq!(
+        query(Some(json!([])), None)?.get_entities(),
+        Some(Entities::empty())
     );
-    return authorization_call.try_into();
+    assert!(query(Some(json!({})), None).is_err());
+    assert!(query(None, Some(json!({}))).is_err());
+    Ok(())
+}
+
+#[test]
+fn request_entities_can_extend_or_replace_stored_entities() -> Result<(), Box<dyn Error>> {
+    let role = json!({"id": "Admin", "type": "Role"});
+    let user = json!({
+        "uid": {"id": "Test", "type": "User"},
+        "attrs": {},
+        "parents": [role],
+    });
+    let admin = json!({"uid":role, "attrs":{}, "parents":[]});
+    let stored = Entities::from_json_value(json!([user]), None)?;
+    let (_, extended) = query(None, Some(json!([admin])))?.get_request_entities(stored.clone())?;
+    assert_eq!(
+        extended,
+        Entities::from_json_value(json!([user, admin]), None)?
+    );
+    let (_, replaced) = query(Some(json!([admin])), None)?.get_request_entities(stored)?;
+    assert_eq!(replaced, Entities::from_json_value(json!([admin]), None)?);
+    Ok(())
 }

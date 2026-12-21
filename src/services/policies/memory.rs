@@ -1,173 +1,89 @@
-use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::error::Error;
 
-use async_lock::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use async_trait::async_trait;
-use cedar_policy::{PolicySet, PolicySetError, Schema, Validator, ValidationMode, ValidationResult};
-use log::{debug, info};
+use cedar_policy::{PolicyId, PolicySet, Schema, ValidationMode, Validator};
+use tokio::sync::RwLock;
 
-use crate::common;
 use crate::schemas::policies::{Policy, PolicyUpdate};
 use crate::services::policies::errors::PolicyStoreError;
 use crate::services::policies::PolicyStore;
 
-pub struct Policies(HashMap<String, cedar_policy::Policy>, PolicySet);
-
-impl Policies {
-    fn new() -> Self {
-        Self {
-            0: HashMap::new(),
-            1: PolicySet::new(),
-        }
+fn validate(policies: &PolicySet, schema: Option<Schema>) -> Result<(), PolicyStoreError> {
+    let Some(schema) = schema else {
+        return Ok(());
+    };
+    let result = Validator::new(schema).validate(policies, ValidationMode::default());
+    if !result.validation_passed() {
+        let errors = result
+            .validation_errors()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        return Err(PolicyStoreError::PolicyInvalid(errors.join("; ")));
     }
-
-    #[allow(dead_code)]
-    fn policy_map(&self) -> HashMap<String, cedar_policy::Policy> {
-        self.0.clone()
-    }
-
-    fn policy_set(&self) -> PolicySet {
-        self.1.clone()
-    }
-
-    fn update_policy_set(&mut self) {
-        let mut policy_set = PolicySet::new();
-        for policy in self.0.values() {
-            policy_set.add(policy.clone()).unwrap();
-        }
-        self.1 = policy_set;
-    }
-
-    fn validate_policy(policy: &cedar_policy::Policy, schema: &Option<Schema>) -> Result<(), PolicyStoreError> {
-        match schema {
-            Some(schema) => {
-                // Copy the policy into its own set to pass to a validator.
-                let mut validation_set = PolicySet::new();
-                validation_set.add(policy.clone()).unwrap();
-                let validator = Validator::new(schema.clone());
-                let validation_result = Validator::validate(
-                    &validator,
-                    &validation_set,
-                    ValidationMode::default()
-                );
-
-                if ValidationResult::validation_passed(&validation_result) {
-                    Ok(())
-                } else {
-                    let errs = ValidationResult::validation_errors(&validation_result);
-                    let mut error_msg = String::from("");
-                    for e in errs {
-                        error_msg += &*format!("{}; ", e);
-                    }
-                    Err(PolicyStoreError::PolicyInvalid(policy.id().to_string(), error_msg).into())
-                }
-            },
-            None => Ok(())
-        }
-
-    }
+    Ok(())
 }
 
+#[derive(Default)]
 pub struct MemoryPolicyStore {
-    policies: RwLock<Policies>,
+    policies: RwLock<PolicySet>,
 }
 
 impl MemoryPolicyStore {
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            policies: RwLock::new(Policies::new()),
-        }
-    }
-
-    async fn read(&self) -> RwLockReadGuard<Policies> {
-        debug!("Trying to acquire read lock on policies");
-        self.policies.read().await
-    }
-
-    async fn write(&self) -> RwLockWriteGuard<Policies> {
-        debug!("Trying to acquire write lock on policies");
-        self.policies.write().await
+        Self::default()
     }
 }
 
 #[async_trait]
 impl PolicyStore for MemoryPolicyStore {
     async fn policy_set(&self) -> PolicySet {
-        let lock = self.read().await;
-        lock.policy_set()
+        self.policies.read().await.clone()
     }
 
     async fn get_policies(&self) -> Vec<Policy> {
-        info!("Getting policies");
-        let lock = self.read().await;
-        Vec::from_iter(lock.0.values().cloned().map(|p| Policy::from(p)))
+        self.policies
+            .read()
+            .await
+            .policies()
+            .map(Policy::from)
+            .collect()
     }
 
     async fn get_policy(&self, id: &str) -> Result<Policy, Box<dyn Error>> {
-        info!("Getting policy {}", id);
-        let lock = self.read().await;
-        let policy = lock.0.get(id);
-        match policy {
-            Some(p) => Ok(Policy::from(p.clone())),
-            None => Err(PolicyStoreError::PolicyNotFoundError(id.to_owned()).into()),
-        }
+        self.policies
+            .read()
+            .await
+            .policy(&PolicyId::new(id))
+            .map(Policy::from)
+            .ok_or_else(|| PolicyStoreError::PolicyNotFoundError(id.to_owned()).into())
     }
 
     async fn create_policy(
         &self,
         policy: &Policy,
-        schema: Option<Schema>
+        schema: Option<Schema>,
     ) -> Result<Policy, Box<dyn Error>> {
-        info!("Creating policy {}", policy.id);
-        let mut lock = self.write().await;
-        let stored_policy = lock.0.get(&policy.id);
-        match stored_policy {
-            Some(_) => Err(PolicySetError::AlreadyDefined.into()),
-            None => {
-                let policy: cedar_policy::Policy = match policy.try_into() {
-                    Ok(p) => p,
-                    Err(err) => return Err(PolicyStoreError::PolicyParseError(err).into()),
-                };
-                Policies::validate_policy(&policy, &schema)?;
-
-                let policy_id = policy.id().to_string();
-                lock.0.insert(policy_id.clone(), policy);
-                lock.update_policy_set();
-                Ok(Policy::from(
-                    lock.0.get(policy_id.as_str()).unwrap().clone(),
-                ))
-            }
+        let parsed = cedar_policy::Policy::try_from(policy)?;
+        if schema.is_some() {
+            validate(&PolicySet::from_policies([parsed.clone()])?, schema)?;
         }
+        self.policies.write().await.add(parsed)?;
+        Ok(policy.clone())
     }
 
     async fn update_policies(
         &self,
         policies: Vec<Policy>,
-        schema: Option<Schema>
+        schema: Option<Schema>,
     ) -> Result<Vec<Policy>, Box<dyn Error>> {
-        info!("Updating policies");
-        let mut lock = self.write().await;
-        let mut new_policies: HashMap<String, cedar_policy::Policy> = HashMap::new();
-        for policy in policies {
-            match new_policies.get(&policy.id) {
-                Some(_) => return Err(PolicySetError::AlreadyDefined.into()),
-                None => {
-                    let policy: cedar_policy::Policy = match policy.borrow().try_into() {
-                        Ok(p) => p,
-                        Err(err) => return Err(err.into()),
-                    };
-                    Policies::validate_policy(&policy, &schema)?;
-
-                    new_policies.insert(policy.id().to_string(), policy)
-                }
-            };
+        let mut replacement = PolicySet::new();
+        for policy in &policies {
+            replacement.add(policy.try_into()?)?;
         }
-        lock.0 = new_policies;
-        lock.update_policy_set();
-        Ok(Vec::from_iter(
-            lock.0.values().cloned().map(|p| Policy::from(p)),
-        ))
+        validate(&replacement, schema)?;
+        *self.policies.write().await = replacement;
+        Ok(policies)
     }
 
     async fn update_policy(
@@ -176,32 +92,25 @@ impl PolicyStore for MemoryPolicyStore {
         policy_update: PolicyUpdate,
         schema: Option<Schema>,
     ) -> Result<Policy, Box<dyn Error>> {
-        info!("Updating policy {}", id);
-        let mut lock = self.write().await;
-        let policy = Policy::from_policy_update(id.clone(), policy_update);
-        let policy: cedar_policy::Policy = match policy.borrow().try_into() {
-            Ok(p) => p,
-            Err(err) => return Err(err.into()),
-        };
-        Policies::validate_policy(&policy, &schema)?;
-
-        *lock
-            .0
-            .entry(String::from(id))
-            .or_insert_with(|| policy.clone()) = policy.clone();
-        lock.update_policy_set();
-        Ok(Policy::from(policy))
+        let policy = Policy::from_policy_update(id, policy_update);
+        let parsed = cedar_policy::Policy::try_from(&policy)?;
+        let mut current = self.policies.write().await;
+        let mut replacement = current.clone();
+        if replacement.policy(parsed.id()).is_some() {
+            replacement.remove_static(parsed.id().clone())?;
+        }
+        replacement.add(parsed)?;
+        validate(&replacement, schema)?;
+        *current = replacement;
+        Ok(policy)
     }
 
     async fn delete_policy(&self, id: &str) -> Result<Policy, Box<dyn Error>> {
-        info!("Deleting policy {}", id);
-        let mut lock = self.write().await;
-        match lock.0.remove(id) {
-            Some(policy) => {
-                lock.update_policy_set();
-                Ok(Policy::from(policy))
-            }
-            None => Err(common::EmptyError.into()),
-        }
+        let removed = self
+            .policies
+            .write()
+            .await
+            .remove_static(PolicyId::new(id))?;
+        Ok(Policy::from(&removed))
     }
 }

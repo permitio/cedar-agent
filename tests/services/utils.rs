@@ -1,15 +1,8 @@
-use rocket::serde::json::serde_json::from_str;
+use rocket::serde::json::serde_json::{from_str, Error};
 
 use cedar_agent::schemas::data::Entities;
 use cedar_agent::schemas::policies::Policy;
 use cedar_agent::schemas::schema::Schema;
-
-pub(crate) fn split_content(in_string: &str) -> (&str, &str) {
-    let mut splitter = in_string.splitn(2, ':');
-    let id = splitter.next().unwrap();
-    let content = splitter.next().unwrap();
-    (id, content)
-}
 
 pub(crate) fn parse_error_policy() -> Policy {
     Policy {
@@ -38,7 +31,9 @@ pub(crate) fn schema_valid_policy(id: Option<String>) -> Policy {
     let id = id.unwrap_or_else(|| "test".to_string());
     Policy {
         id,
-        content: "permit(principal in Role::\"Editor\",action,resource == ResourceType::\"document\");".to_string(),
+        content:
+            "permit(principal in Role::\"Editor\",action,resource == ResourceType::\"document\");"
+                .to_string(),
     }
 }
 
@@ -46,12 +41,12 @@ pub(crate) fn schema_invalid_policy(id: Option<String>) -> Policy {
     let id = id.unwrap_or_else(|| "test".to_string());
     Policy {
         id,
-        content: "permit(principal in Role::\"Editor\",action,resource == Document::\"document\");".to_string(),
+        content: "permit(principal in Role::\"Editor\",action,resource == Document::\"document\");"
+            .to_string(),
     }
 }
 
-pub(crate) fn entities() -> Entities {
-    let entities_json = r#"
+const ENTITIES_JSON: &str = r#"
     [
       {
         "attrs": {
@@ -154,10 +149,12 @@ pub(crate) fn entities() -> Entities {
       }
     ]
     "#;
-    from_str(entities_json).unwrap()
+
+pub(crate) fn entities() -> Result<Entities, Error> {
+    from_str(ENTITIES_JSON)
 }
 
-pub(crate) fn parse_error_entities() -> Entities {
+pub(crate) fn parse_error_entities() -> Result<Entities, Error> {
     let entities_json = r#"
     [
       {
@@ -165,11 +162,10 @@ pub(crate) fn parse_error_entities() -> Entities {
       }
     ]
     "#;
-    from_str(entities_json).unwrap()
+    from_str(entities_json)
 }
 
-pub(crate) fn schema() -> Schema {
-    let schema_json = r#"
+const SCHEMA_JSON: &str = r#"
 {
       "": {
         "entityTypes": {
@@ -285,14 +281,16 @@ pub(crate) fn schema() -> Schema {
       }
     }
     "#;
-    from_str(schema_json).unwrap()
+
+pub(crate) fn schema() -> Result<Schema, Error> {
+    from_str(SCHEMA_JSON)
 }
 
-pub(crate) fn parse_error_schema() -> Schema {
+pub(crate) fn parse_error_schema() -> Result<Schema, Error> {
     let schema_json = r#"
     {
       "namespace": "error"
     }
     "#;
-    from_str(schema_json).unwrap()
+    from_str(schema_json)
 }

@@ -1,17 +1,11 @@
-use crate::config;
-use log::LevelFilter;
-use log4rs::append::console::{ConsoleAppender, Target};
-use log4rs::config::{Appender, Root};
-use log4rs::Config;
+use std::error::Error;
 
-pub(crate) fn init(conf: &config::Config) {
-    let log_level = conf.log_level.unwrap_or(LevelFilter::Info);
-    let stderr = ConsoleAppender::builder().target(Target::Stderr).build();
+use tracing::level_filters::LevelFilter;
 
-    let config = Config::builder()
-        .appender(Appender::builder().build("stderr", Box::new(stderr)))
-        .build(Root::builder().appender("stderr").build(log_level))
-        .unwrap();
-
-    let _handle = log4rs::init_config(config).unwrap();
+pub(crate) fn init(level: Option<&str>) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let level = level.unwrap_or("info").parse::<LevelFilter>()?;
+    tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_writer(std::io::stderr)
+        .try_init()
 }

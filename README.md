@@ -1,273 +1,192 @@
-<h1 style="text-align: center;">
-Cedar Agent
-</h1>
+# Cedar Agent
 
-[![Current Crates.io Version](https://img.shields.io/crates/v/cedar-agent.svg)](https://crates.io/crates/cedar-agent)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+Cedar Agent answers authorization questions over HTTP. Load [Cedar] policies, entities and an
+optional schema, then ask whether a principal can perform an action on a resource. Each server
+keeps its own state in memory.
 
-## What is Cedar-Agent?
+[CI] · [Releases] · [Docker Hub] · [crates.io] · [Contributing](CONTRIBUTING.md) ·
+[Security](SECURITY.md) · [Apache 2.0](LICENSE)
 
-Cedar-Agent is an HTTP server designed to efficiently manage a policy store and a data store.
-It provides a seamless integration with [Cedar](https://www.cedarpolicy.com/en), a language for defining permissions as
-policies.  
-With Cedar-Agent, you can easily control and monitor access to your application's resources by leveraging Cedar
-policies.
-If you are not familiar with Cedar, we encourage you to visit the [Cedar website](https://www.cedarpolicy.com/en)
-and [playground](https://www.cedarpolicy.com/en/playground) to learn more about it.
+## Try an authorization check
 
-Learn more reading these blog posts:
-- [Policy as Code: OPA's Rego vs. AWS Cedar](https://www.permit.io/blog/opa-vs-cedar)
-- [Open-Sourcing AWS Cedar is a Gamechanger for IAM](https://www.permit.io/blog/oss-aws-cedar-is-a-gamechanger-for-iam)
+Install [rustup] and curl. Clone the repository to get the example files and the pinned Rust
+toolchain. These commands run the code in your checkout.
 
-### Policy Store Management
-
-Cedar-Agent includes a store that allows you to create, retrieve, update, and delete policies.
-These policies define who should have access to what resources within your application.
-The policy store provides a centralized and flexible way to manage permissions, enabling fine-grained control over user
-access.  
-Featured Policy Stores :
-
-- [x] In-Memory
-- [ ] Redis
-
-### Data Store Management
-
-In addition to the policy store, Cedar-Agent also provides an in-memory data store. This data store allows you to store
-and manage your application's data efficiently. By integrating the data store with Cedar-Agent, you can perform
-authorized checks on the stored data based on incoming HTTP requests.  
-Featured Data Stores :
-
-- [x] In-Memory
-- [ ] Redis
-
-### Schema Store Management
-
-Cedar-Agent support storing custom schemas, which hold the shape of your data types and actions. Utilising the schema
-store enables you to create a strict definition of all the objects used by your application. Cedar-Agent will validate
-all your policies and data against this schema.
-Featured Polict Stores :
-
-- [x] In-Memory
-- [ ] Redis
-
-### Authorization Checks
-
-One of the key features of Cedar-Agent is its ability to perform authorization checks on stored policies and data.  
-By evaluating the Cedar policies, Cedar-Agent ensures that each user's access is restricted to the resources they are
-permitted to access.  
-Authorization checks are performed based on the incoming HTTP requests, providing an easy-to-use robust and secure
-mechanism for controlling access to your application.
-
-Cedar-Agent offers a comprehensive solution for managing policies, data, and authorization checks within your
-application. With its seamless integration with Cedar and its robust HTTP server capabilities, Cedar-Agent empowers you
-to enforce fine-grained access control and protect your resources effectively.
-
-## How to Use
-
-To use Cedar-Agent, follow the steps below:
-
-### Prerequisites
-
-Before proceeding, ensure that you have Rust and Cargo installed on your system. If you don't have them installed, you
-can visit the official [Rust installation page](https://www.rust-lang.org/tools/install) and follow the instructions
-specific to your operating system.
-
-### Clone the Repository
-
-Start by cloning the Cedar-Agent repository to your local machine:
-
-```shell
+```sh
 git clone https://github.com/permitio/cedar-agent.git
 cd cedar-agent
+cargo build --locked
+cargo test --locked --all-features
+cargo run --locked -- --addr 127.0.0.1 \
+  --schema examples/schema.json \
+  --data examples/data.json \
+  --policies examples/policies.json
 ```
 
-### Build
+In a second terminal in the repository, check whether an administrator can create the example
+document. The [request](examples/allowed_authorization_query.json) supplies the three Cedar IDs.
 
-To build Cedar-Agent, use the following command:
-
-```shell
-cargo build
+```sh
+base=http://127.0.0.1:8180
+curl -fsS "$base/health"
+curl -fsS "$base/v1/is_authorized" -H 'Content-Type: application/json' \
+  --data-binary @examples/allowed_authorization_query.json
 ```
 
-### Configuration
-
-Cedar Agent configuration is available using environment variables and command line arguments.
-
-- The port on which the Cedar Agent will listen for incoming HTTP requests. Defaults to `8180`.  
-  `CEDAR_AGENT_PORT` environment variable.  
-  `--port`, `-p` command line argument.
-- Authentication token to enforce using the `Authorization` header. Defaults to `None`.  
-  `CEDAR_AGENT_AUTHENTICATION` environment variable.  
-  `--authentication`, `-a` command line argument.
-- The address of the HTTP server. Defaults to `127.0.0.1`.  
-  `CEDAR_AGENT_ADDR` environment variable.  
-  `--addr` command line argument.
-- The log level to filter logs. Defaults to `info`.  
-  `CEDAR_AGENT_LOG_LEVEL` environment variable.  
-  `--log-level`, `-l` command line argument.
-- Load schema from json file. Defaults to `None`.  
-  `CEDAR_AGENT_SCHEMA` environment variable.
-  `--schema`, `-s` command line argument.
-- Load data from json file. Defaults to `None`.  
-  `CEDAR_AGENT_DATA` environment variable.
-  `--data`, `-d` command line argument.
-- Load policies from json file. Defaults to `None`.
-  `CEDAR_AGENT_POLICIES` environment variable.
-  `--policies` command line argument.
-
-**command line arguments take precedence over environment variables when configuring the Cedar Agent**
-
-### Run
-
-There are several ways to run the Cedar Agent
-
-#### Run with cargo
-
-To run Cedar-Agent, use the following command:
-
-```shell
-cargo run
+```json
+{
+  "decision": "Allow",
+  "diagnostics": { "reason": ["admins-policy"], "errors": [] }
+}
 ```
 
-to add any arguments to the command append them after `--`, for example:
+Repeat with a viewer. The [policies](examples/policies.json) grant viewers read and list
+access only, so the create request returns `Deny`. Both decisions use HTTP 200. Your application
+must check `decision` before granting access.
 
-```shell
-cargo run -- --port 8080
+```sh
+curl -fsS "$base/v1/is_authorized" -H 'Content-Type: application/json' \
+  --data-binary @examples/denied_authorization_query.json
 ```
 
-#### Run the binary
+Explore the running API in [Swagger UI] or [RapiDoc], or download the [OpenAPI JSON].
 
-To run the binary, make sure you've done the [build step](#build), and run this command:
+### Run the same example in Docker
 
-```shell
-./target/debug/cedar-agent
+Stop the local server first. Build the image from this checkout and mount the examples read-only.
+
+```sh
+docker build -t cedar-agent:local .
+docker run --rm -p 127.0.0.1:8180:8180 \
+  --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
+  cedar-agent:local --schema /examples/schema.json \
+  --data /examples/data.json --policies /examples/policies.json
 ```
 
-To check the arguments you can pass to the binary, run:
+The image runs a static Linux binary as a non-root user in a scratch container. It includes no
+shell. Make sure the container user can read the mounted files.
 
-```shell
-./target/debug/cedar-agent --help
+## Supply entities for one request
+
+`POST /v1/is_authorized` requires `principal`, `action` and `resource` as Cedar ID strings.
+Use `context` for optional request facts. Each request evaluates a single resource. The API
+does not offer partial evaluation or enumerate permitted resources.
+
+Supply entity data only from trusted sources. A caller who controls group membership could
+grant themselves access.
+
+| Request fields | Entities used for this decision |
+| --- | --- |
+| Neither field | The stored [entities](examples/data.json) |
+| `entities` | Only the supplied array. An empty array selects no entities. |
+| `additional_entities` | Stored entities plus the supplied array |
+| Both | `entities` plus `additional_entities` |
+
+Neither field writes to the store. Conflicting definitions of one entity ID return HTTP 400.
+The [temporary user example](examples/additional_entities.json) adds a user to the admin role
+for just one decision.
+
+```sh
+curl -fsS "$base/v1/is_authorized" -H 'Content-Type: application/json' \
+  --data-binary @examples/additional_entities.json
 ```
 
-#### Run with docker
+This returns `Allow`. Send the same query without `additional_entities` and the temporary user
+has no role, so the answer is `Deny`.
 
-To execute the Cedar Agent docker image, use the following command:
-
-```shell
-docker run -p 8180:8180 permitio/cedar-agent
+```sh
+curl -fsS "$base/v1/is_authorized" -H 'Content-Type: application/json' \
+  --data-binary '{
+    "principal": "User::\"temporary\"",
+    "action": "Action::\"create\"",
+    "resource": "Document::\"cedar-agent.pdf\""
+  }'
 ```
 
-### Test
+## Manage the in-memory stores
 
-To test Cedar-Agent, use the following command:
+| Endpoint | Methods | Purpose |
+| --- | --- | --- |
+| `/v1/data` | GET, PUT, DELETE | Read, replace or clear the entire entity list |
+| `/v1/policies` | GET, PUT, POST | Read or replace the policy list, or create one policy |
+| `/v1/policies/{id}` | GET, PUT, DELETE | Read, update or delete a policy |
+| `/v1/schema` | GET, PUT, DELETE | Read, replace or clear the [JSON schema](examples/schema.json) |
+| `/health` | GET | Check that the server responds |
 
-```shell
-cargo test
+To edit one entity, read `GET /v1/data`, edit the array in your application and send the complete
+array to `PUT /v1/data`. Coordinate writers to prevent one update from overwriting another.
+The API has no per-entity PATCH. A restart reloads the configured files and drops API changes.
+
+Use a concrete Cedar policy in `content`. The policy endpoint does not bind template slots such
+as `?principal` or `?resource`. This request creates a policy with ID `read`.
+
+```sh
+curl -fsS "$base/v1/policies" -H 'Content-Type: application/json' \
+  --data-binary '{
+    "id": "read",
+    "content": "permit(principal == User::\"reader\", action == Action::\"get\", resource);"
+  }'
 ```
 
-### API Endpoints
+Updating it with `PUT /v1/policies/read` takes an object containing just `content`. Reusing
+an ID on POST returns HTTP 409. An invalid policy returns HTTP 400. When a schema is set,
+the agent validates stored policies and entities against it. The schema endpoint accepts Cedar
+schemas in JSON. Convert human-readable Cedar schema syntax to JSON before sending it.
 
-After running Cedar-Agent, the application provides comprehensive API documentation and endpoint schema
-using Rapidoc and Swagger UI, that you can access through the following routes:
+## Configure the server
 
-- http://localhost:8180/rapidoc: Visit this route in your web browser to explore the interactive API
-  documentation powered by the Rapidoc tool. It provides detailed information about each endpoint,
-  including their parameters,
-  request bodies, and response structures.
-- http://localhost:8180/swagger-ui: Access this route to interact with the Swagger UI,
-  which offers a user-friendly interface to browse the API endpoints.
-  It presents a visual representation of the available routes, along with their descriptions,
-  request and response schemas, and example requests.
+Command-line flags take precedence over `CEDAR_AGENT_` environment variables, followed by
+unprefixed variables. For example, `--port` overrides `CEDAR_AGENT_PORT` and `PORT`.
+Invalid or unreadable startup files prevent the server from starting.
 
-### Quickstart
+| Flag | Environment variable | Purpose |
+| --- | --- | --- |
+| `--addr` | `CEDAR_AGENT_ADDR` | Bind address. Docker listens on all interfaces by default. |
+| `-p, --port` | `CEDAR_AGENT_PORT` | HTTP port, default `8180` |
+| `-a, --authentication` | `CEDAR_AGENT_AUTHENTICATION` | Exact `Authorization` header value |
+| `-l, --log-level` | `CEDAR_AGENT_LOG_LEVEL` | Logging threshold, default `info` |
+| `-s, --schema` | `CEDAR_AGENT_SCHEMA` | Path to the schema |
+| `-d, --data` | `CEDAR_AGENT_DATA` | Path to the initial entity array |
+| `--policies` | `CEDAR_AGENT_POLICIES` | Path to the initial policy array |
 
-1. [Run the Cedar Agent](#run)
-2. Store schema using this command:
+Authentication is optional and off by default. Keep the example on loopback. For deployments,
+inject `CEDAR_AGENT_AUTHENTICATION` through your secret manager, restrict network access and
+terminate TLS at a trusted proxy. Send a single `Authorization` header matching the configured
+value exactly, including any prefix. The same credential grants access to decisions and writes.
+Keep management access on the trusted side of your application.
 
-    ```shell
-    curl -X PUT -H "Content-Type: application/json" -d @./examples/schema.json http://localhost:8180/v1/schema
-    ```
+## Verify downloads
 
-3. Store policy using this command:
+For releases with build attestations, use the GitHub CLI to verify a downloaded Linux archive
+against this repository. Substitute the ARM64 archive name if needed.
 
-    ```shell
-    curl -X PUT -H "Content-Type: application/json" -d @./examples/policies.json http://localhost:8180/v1/policies
-    ```
+```sh
+gh attestation verify cedar-agent-x86_64-unknown-linux-gnu.tar.gz \
+  --repo permitio/cedar-agent
+```
 
-4. Store data using this command:
+The [verification script](.github/scripts/verify-release.sh) also checks the source crate,
+image index and per-platform inventories. Older downloads may have no attestations.
 
-    ```shell
-    curl -X PUT -H "Content-Type: application/json" -d @./examples/data.json http://localhost:8180/v1/data
-    ```
+## Learn more
 
-5. Perform IsAuthorized check using this command:
+- [Cedar] and the [Cedar playground] explain the policy language.
+- [OPAL] can distribute policy and data updates across multiple agents.
+- Review the [changelog](CHANGELOG.md), [contribution guide](CONTRIBUTING.md) and
+  [code of conduct](CODE_OF_CONDUCT.md).
+- [Open an issue] for a reproducible bug or join the [community]. Report vulnerabilities
+  [privately](SECURITY.md).
 
-    ```shell
-    curl -X POST -H "Content-Type: application/json" -d @./examples/allowed_authorization_query.json http://localhost:8180/v1/is_authorized
-    ```
-
-   The response is:
-
-    ```json
-    {
-      "decision": "Allow",
-      "diagnostics": {
-        "reason": [
-          "admins-policy"
-        ],
-        "errors": []
-      }
-    }
-    ```
-   As you can see the user is allowed to access the resource because policy id `admins-policy` permits it.  
-   Check for a user that is not allowed to access the resource:
-
-    ```shell
-   curl -X POST -H "Content-Type: application/json" -d @./examples/denied_authorization_query.json http://localhost:8180/v1/is_authorized
-    ```
-
-   The response is:
-
-    ```json
-   {
-    "decision": "Deny",
-    "diagnostics": {
-      "reason": [],
-      "errors": []
-      }
-    }
-    ```
-   As you can see the user is denied access to the resource because no policy allows this request.
-
-**For more details about the performed requests you can check the [examples directory](examples)**
-
-## Run Cedar-agents at scale with OPAL
-Want to run multiple Cedar-agents and have them loaded with the data and policeis you need? Try [OPAL](https://github.com/permitio/opal).
-OPAL (Open Policy Administration Layer) is a sister project to Cedar-Agent, which has become the de-facto way to manage policy agents (including others like OPA) at scale.
-Check out the [tutorial for Cedar+OPAL in the OPAL docs](https://docs.opal.ac/tutorials/cedar).
-
-## Community
-
-Come talk to us about Cedar Agent, or authorization in general - we would love to hear from you ❤️
-
-You can raise questions and ask for features to be added to the road-map in our [**GitHub
-discussions**](https://github.com/permitio/cedar-agent/discussions),
-report issues in [**GitHub issues**](https://github.com/permitio/cedar-agent/issues),
-join our Slack community to chat about authorization, open-source, realtime communication, tech, or anything else!
-
-If you are using our project, please consider giving us a ⭐️
-
-[![Button][join-slack-link]][badge-slack-link]
-
-## Contributing
-
-If you encounter any issues or have suggestions for improvement, please open
-an [issue](https://github.com/permitio/cedar-agent/issues), on the Cedar-Agent GitHub repository to get assistance from
-the community.
-
-- Pull requests are welcome! (please make sure to include passing tests and docs)
-- Prior to submitting a PR - open an issue on GitHub, or make sure your PR addresses an existing issue well.
-
-[join-slack-link]: https://i.ibb.co/wzrGHQL/Group-749.png
-
-[badge-slack-link]: https://io.permit.io/opalcommunity
+[Cedar]: https://www.cedarpolicy.com/en
+[Cedar playground]: https://www.cedarpolicy.com/en/playground
+[CI]: https://github.com/permitio/cedar-agent/actions/workflows/ci.yml
+[Releases]: https://github.com/permitio/cedar-agent/releases
+[Docker Hub]: https://hub.docker.com/r/permitio/cedar-agent
+[crates.io]: https://crates.io/crates/cedar-agent
+[rustup]: https://rustup.rs/
+[Swagger UI]: http://127.0.0.1:8180/swagger-ui/
+[RapiDoc]: http://127.0.0.1:8180/rapidoc/
+[OpenAPI JSON]: http://127.0.0.1:8180/v1/openapi.json
+[OPAL]: https://docs.opal.ac/tutorials/cedar
+[Open an issue]: https://github.com/permitio/cedar-agent/issues
+[community]: https://io.permit.io/opalcommunity

@@ -1,5 +1,5 @@
+use revolt_rocket_okapi::openapi;
 use rocket::get;
-use rocket_okapi::openapi;
 
 pub mod authorization;
 pub mod data;
@@ -8,6 +8,6 @@ pub mod schema;
 
 #[openapi]
 #[get("/")]
-pub async fn health() -> &'static str {
+pub fn health() -> &'static str {
     "ok"
 }

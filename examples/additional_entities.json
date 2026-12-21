@@ -1,0 +1,12 @@
+{
+  "principal": "User::\"temporary\"",
+  "action": "Action::\"create\"",
+  "resource": "Document::\"cedar-agent.pdf\"",
+  "additional_entities": [
+    {
+      "uid": { "type": "User", "id": "temporary" },
+      "attrs": {},
+      "parents": [{ "type": "Role", "id": "Admin" }]
+    }
+  ]
+}
