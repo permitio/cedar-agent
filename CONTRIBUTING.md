@@ -7,7 +7,7 @@ Start with the [local example](README.md#try-an-authorization-check) and the
 ## Set up a checkout
 
 Install rustup. The [toolchain file](rust-toolchain.toml) selects Rust, rustfmt and Clippy.
-The application builds and runs with Cargo. For the GitHub Actions checks, use Node.js 24.24.0
+The application builds and runs with Cargo. For the GitHub Actions checks, use Node.js 26.15.0
 and pnpm 12.29.0 as pinned in [package.json](package.json). Run pnpm from the repository root.
 The notification tests also use Git, Bash, curl and jq. They intercept network calls locally.
 
