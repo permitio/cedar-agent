@@ -10,10 +10,13 @@ use rocket::Request;
 use serde::Serialize;
 use thiserror::Error;
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct ErrorResponse {
+    /// The kind of error, in the same words for each error of the kind.
     pub reason: String,
+    /// What is wrong with this request.
     pub description: String,
+    /// The HTTP status of the answer.
     pub code: u16,
 }
 
@@ -23,14 +26,19 @@ impl<'r> Responder<'r, 'static> for ErrorResponse {
     }
 }
 
+/// The description of an error whose cause is only in the log.
+pub const UNEXPECTED: &str = "An unexpected error has occurred. See the log of the agent.";
+
 #[derive(Debug, Error)]
 pub enum AgentError {
-    #[error("{object} with the given id({id}) not found")]
+    #[error("There is no {object} with the ID `{id}`")]
     NotFound { object: &'static str, id: String },
-    #[error("{object} with the given id({id}) already exists")]
+    #[error("The ID `{id}` belongs to a {object}. Delete it or use another ID")]
     Duplicate { object: &'static str, id: String },
-    #[error("The content in the request does not match the specifications: {reason}")]
+    #[error("{reason}")]
     BadRequest { reason: String },
+    #[error("{reason}")]
+    Internal { reason: String },
 }
 
 impl AgentError {
@@ -47,11 +55,16 @@ impl<'r> Responder<'r, 'static> for AgentError {
             Self::NotFound { .. } => (Status::NotFound, "The requested resource was not found"),
             Self::Duplicate { .. } => (Status::Conflict, "The requested resource already exists"),
             Self::BadRequest { .. } => (Status::BadRequest, "The request content is not valid"),
+            Self::Internal { .. } => (Status::InternalServerError, "Internal Server Error"),
         };
+        let mut description = self.to_string();
+        if !description.ends_with('.') {
+            description.push('.');
+        }
         ErrorResponse {
             code: status.code,
             reason: title.to_owned(),
-            description: self.to_string(),
+            description,
         }
         .respond_to(request)
     }

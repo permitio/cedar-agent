@@ -1,15 +1,15 @@
 # Contributing to Cedar Agent
 
-Start with the [local example](README.md#try-an-authorization-check) and the
-[code of conduct](CODE_OF_CONDUCT.md). Send security reports through the
-[private reporting process](SECURITY.md).
+Try the [example](README.md#try-it) first, and read the [code of conduct](CODE_OF_CONDUCT.md).
+Report vulnerabilities [privately](SECURITY.md), not in an issue or a pull request.
 
 ## Set up a checkout
 
-Install rustup. The [toolchain file](rust-toolchain.toml) selects Rust, rustfmt and Clippy.
-The application builds and runs with Cargo. For the GitHub Actions checks, use Node.js 26.15.0
-and pnpm 12.29.0 as pinned in [package.json](package.json). Run pnpm from the repository root.
-The workflow tests also use Bash and jq. They make no network calls.
+Install rustup. The [toolchain file](rust-toolchain.toml) selects the version of Rust, rustfmt and
+Clippy. Cargo is all you need to build, run and test the agent. The checks of the workflows and the
+Git hooks also need Node.js 26.15.0 and pnpm 12.29.0, as pinned in [package.json](package.json), and
+Git, Bash, curl and jq. Run all commands from the root of the repository. The workflow tests make no
+network calls.
 
 ```sh
 cargo fetch --locked
@@ -19,15 +19,12 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm exec prek install
 ```
 
-The first hook run downloads pinned tools. The pre-commit configuration includes spell checking,
-secret scanning, workflow checks, shell linting, Rust checks and TypeScript checks. If you change
-a dependency, commit the lockfile with the manifest. Retain the seven-day delay on new workflow
-tool versions and keep installation scripts disabled.
+The first run of the hooks downloads pinned tools. They check spelling, secrets, workflows, shell
+scripts, Rust and TypeScript.
 
 ## Test a change
 
-Run commands from the repository root. Use `cargo fmt --all` to apply Rust formatting.
-The Rust tests use local fixtures. They need no service credentials.
+Use `cargo fmt --all` to format the Rust code. No test needs credentials or calls a service.
 
 ```sh
 cargo fmt --all -- --check
@@ -37,23 +34,28 @@ pnpm test
 pnpm exec prek run --all-files
 ```
 
-To reproduce the dependency gates, install cargo-audit and cargo-deny using the versions in
-[install-tools.sh](.github/scripts/install-tools.sh). The installer itself targets the Linux
-x86-64 runner.
+For a change of dependencies, commit the lockfile with the manifest. Keep installation scripts
+disabled and the delay of seven days for new versions of the workflow tools. Install cargo-audit and
+cargo-deny in the versions of [install-tools.sh](.github/scripts/install-tools.sh), which itself is
+made for the CI runners, and run:
 
 ```sh
 cargo audit
 cargo deny --locked check
 ```
 
-For an API change, add a request and an expected response to the tests. Update examples and
-OpenAPI field descriptions together. For a workflow change, test missing inputs and failed
-jobs. Never use live webhooks in tests.
+- For a change of the HTTP API, add a test that sends the request and checks the answer. These tests
+  are in `src/http_tests/`, and those of the library in `tests/`. Update the descriptions in the
+  code, which become the OpenAPI document, the [README](README.md) and the files in `examples/`.
+- Add a line to the [changelog](CHANGELOG.md) for each change that a user can notice. If a user must
+  act before the upgrade, put it into that section.
+- For a change of a workflow, test missing inputs and failed jobs. Never use a live webhook in a
+  test.
 
-Open a pull request against `main`. Include the user-visible change, the issue it addresses and
-the checks you ran. The `CI` check combines the test, build and security jobs. The scheduled
-[Security workflow](.github/workflows/security.yml) checks dependencies, Git history and both
-platforms of the published `latest` and stable release images twice a week.
+Open a pull request against `main`. Say what changes for users, which issue it addresses and which
+checks you ran. The `CI` check needs the tests, builds and scans to pass. The scheduled
+[Security workflow](.github/workflows/security.yml) checks the dependencies, the Git history and the
+published `latest` and stable images on both platforms twice a week.
 
 ### Slack messages
 
@@ -79,22 +81,23 @@ Merging a change does not publish anything. Publishing a GitHub release triggers
 [build_release.yml](.github/workflows/build_release.yml). Only maintainers should initiate it.
 
 Before enabling publication, configure the protected `release` environment. Authorize the
-`cedar-agent` crate on crates.io to trust `permitio/cedar-agent`, workflow `build_release.yml`
-and environment `release`. Scope the Docker Hub OIDC connection to that environment and the
+`cedar-agent` crate on crates.io to trust `permitio/cedar-agent`, workflow `build_release.yml` and
+environment `release`. Scope the Docker Hub OIDC connection to that environment and the
 `permitio/cedar-agent` image. Set the repository variables `DOCKERHUB_ORGANIZATION` and
 `DOCKERHUB_OIDC_CONNECTIONID`. Registry access uses short-lived credentials.
 
 The current workflow attaches Linux archives after the GitHub release is published. Immutable
 releases must stay disabled until the workflow can upload these assets to a draft first.
 
-1. Use a merged commit with passing `CI`. The tag must match the version committed in
-   `Cargo.toml`, with an optional leading `v`. For prereleases, use an `alpha.N`, `beta.N` or
-   `rc.N` suffix after a hyphen and set the GitHub prerelease flag.
-2. The workflow builds a portable crate and GNU/Linux archives for x86-64 and ARM64.
-   The two-platform image uses separate static musl binaries with an embedded Cargo dependency
+1. Set the version in `Cargo.toml`, `Cargo.lock` and the changelog in the pull request that you
+   release. Publish the merged commit once its `CI` passed. The tag must match the version
+   committed in `Cargo.toml`, with an optional leading `v`. For prereleases, use an `alpha.N`,
+   `beta.N` or `rc.N` suffix after a hyphen and set the GitHub prerelease flag.
+2. The workflow builds a portable crate and GNU/Linux archives for x86-64 and ARM64. The
+   two-platform image uses separate static musl binaries with an embedded Cargo dependency
    inventory. The workflow checks the candidate and verifies digests before publication.
-3. After environment approval, the workflow publishes the crate to crates.io, attaches the
-   binaries to GitHub and pushes the image tag to Docker Hub. Only the latest stable release
-   advances `latest`. Verification downloads the artifacts and checks provenance and inventories.
-4. If publishing stops midway, inspect all three destinations and compare checksums before
-   retrying. Keep existing artifacts and never reuse a version for different content.
+3. After environment approval, the workflow publishes the crate to crates.io, attaches the binaries
+   to GitHub and pushes the image tag to Docker Hub. Only the latest stable release advances
+   `latest`. Verification downloads the artifacts and checks provenance and inventories.
+4. If publishing stops midway, inspect all three destinations and compare checksums before retrying.
+   Keep existing artifacts and never reuse a version for different content.

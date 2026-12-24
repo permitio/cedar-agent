@@ -1,0 +1,8 @@
+[
+  {
+    "id": "viewers-read-cedar-agent",
+    "template_id": "read-document",
+    "principal": "Role::\"Viewer\"",
+    "resource": "Document::\"cedar-agent.pdf\""
+  }
+]

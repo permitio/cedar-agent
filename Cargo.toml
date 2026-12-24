@@ -1,6 +1,6 @@
 [package]
 name = "cedar-agent"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 readme = "README.md"
@@ -9,6 +9,7 @@ repository = "https://github.com/permitio/cedar-agent"
 include = [
     "/src/**",
     "/tests/**",
+    "/examples/*.cedarschema",
     "/examples/*.json",
     "/Cargo.toml",
     "/Cargo.lock",
@@ -17,18 +18,31 @@ include = [
 ]
 
 [dependencies]
-async-trait = "0.1.92"
-cedar-policy = "4.16.0"
+# Exact, because Cedar may change the experimental `tpe` feature in any release.
+cedar-policy = { version = "=4.16.0", features = ["tpe"] }
 clap = { version = "4.6.10", features = ["derive"] }
-envy = "0.4.2"
+miette = { version = "7.6.0", default-features = false }
 rocket = { version = "0.5.4", features = ["json"] }
 # Upstream rocket_okapi pins Rocket 0.5.1, which still pulls vulnerable h2 0.3.
 revolt_rocket_okapi = { version = "=0.10.0", features = ["swagger", "rapidoc"] }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_path_to_error = "0.1.20"
+subtle = "2.6.1"
 thiserror = "2.0.21"
-tokio = { version = "1.55.0", features = ["fs", "sync"] }
+tokio = { version = "1.55.0", features = ["fs", "rt-multi-thread", "sync"] }
 tracing = "0.1.45"
-tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = [
+    "fmt",
+    "tracing-log",
+] }
+
+# The allocator of musl serves one thread at a time. In the static image, 32 clients that send
+# entities got under a tenth of the decisions per second that they get with this one.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = "0.1.52"
+
+[lints.rust]
+missing_docs = "warn"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

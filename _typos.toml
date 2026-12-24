@@ -1,2 +1,7 @@
 [files]
 extend-exclude = ["Cargo.lock", "pnpm-lock.yaml"]
+
+[default.extend-words]
+# A misspelled field name that a test sends, and a module of cedar-policy.
+contxt = "contxt"
+tpe = "tpe"
