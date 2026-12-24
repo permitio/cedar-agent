@@ -8,7 +8,8 @@ Report vulnerabilities [privately](SECURITY.md), not in an issue or a pull reque
 Install rustup. The [toolchain file](rust-toolchain.toml) selects the version of Rust, rustfmt and
 Clippy. Cargo is all you need to build, run and test the agent. The checks of the workflows and the
 Git hooks also need Node.js 26.15.0 and pnpm 12.29.0, as pinned in [package.json](package.json), and
-Git, Bash, curl and jq. Run all commands from the root of the repository.
+Git, Bash, curl and jq. Run all commands from the root of the repository. The workflow tests make no
+network calls.
 
 ```sh
 cargo fetch --locked
@@ -48,14 +49,31 @@ cargo deny --locked check
   code, which become the OpenAPI document, the [README](README.md) and the files in `examples/`.
 - Add a line to the [changelog](CHANGELOG.md) for each change that a user can notice. If a user must
   act before the upgrade, put it into that section.
-- For a change of a workflow, test missing inputs and failed jobs. To see the notifications without
-  sending them, run `node .github/scripts/slack-previews.ts`. Do not commit its output, and never
-  use a live webhook in a test.
+- For a change of a workflow, test missing inputs and failed jobs. Never use a live webhook in a
+  test.
 
 Open a pull request against `main`. Say what changes for users, which issue it addresses and which
 checks you ran. The `CI` check needs the tests, builds and scans to pass. The scheduled
 [Security workflow](.github/workflows/security.yml) checks the dependencies, the Git history and the
 published `latest` and stable images on both platforms twice a week.
+
+### Slack messages
+
+The [`slack-notify`](https://github.com/permitio/actions/tree/main/slack-notify) action words
+and posts the Slack messages of three workflows:
+
+- `security.yml` posts the findings of its scans and what could not be scanned. When there is
+  nothing to report, it posts nothing.
+- `build_release.yml` posts each release, or that a release failed.
+- `ci.yml` posts that `CI` did not pass on `main`.
+
+To change a message, edit the `config` of its step. The README of the action lists the keys.
+With `dry-run: true` on the step the action posts nothing, sets the message as its output
+`payload`, and fails if the configuration is wrong. The run logs of this repository are public,
+so do not print the message of the security scan.
+
+The last step of each of these jobs posts a short text when the action did not start. Keep its
+script the same in every workflow. `slack-steps.test.ts` compares them and checks each `config`.
 
 ## How maintainers publish
 

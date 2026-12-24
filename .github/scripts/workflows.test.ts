@@ -42,7 +42,7 @@ const dependabot = parse(readFileSync(join(directory, '..', 'dependabot.yml'), '
     'package-ecosystem': string;
     directory: string;
     'versioning-strategy'?: string;
-    cooldown: Record<string, number>;
+    cooldown: Record<string, number | string[]>;
     'commit-message': { 'prefix-development'?: string };
     ignore?: { 'dependency-name': string; 'update-types': string[] }[];
   }[];
@@ -63,7 +63,7 @@ test('Dependabot uses only supported cooldowns for each ecosystem', () => {
     'rust-toolchain': defaults,
     docker: defaults,
     npm: semver,
-    'github-actions': defaults,
+    'github-actions': { ...defaults, exclude: ['permitio/actions*'] },
     'pre-commit': defaults,
   });
 });

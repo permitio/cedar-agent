@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { InputError } from '#scripts/slack';
 
-const severityOrder = ['critical', 'high', 'moderate', 'low', 'info'] as const;
+const severities = ['critical', 'high', 'moderate', 'low', 'info'];
 
-export interface Finding {
-  readonly severity: (typeof severityOrder)[number];
-  readonly name: string;
-  readonly id: string;
+/** A report or an input that a script cannot use; the message says which. */
+export class InputError extends Error {
+  override name = 'InputError';
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -16,9 +14,9 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function finding(value: unknown): Finding {
+function severityOf(value: unknown): string {
   const item = object(value);
-  const severity = severityOrder.find((level) => level === item['severity']);
+  const severity = severities.find((level) => level === item['severity']);
   const name = item['module_name'];
   const id = item['github_advisory_id'] ?? item['id'];
   if (
@@ -29,14 +27,14 @@ function finding(value: unknown): Finding {
   ) {
     throw new InputError('Incomplete pnpm audit advisory.');
   }
-  return { severity, name, id: String(id) };
+  return severity;
 }
 
 /**
- * Fail closed on registry errors, empty scans and contradictory exit status.
- * Counts can include several vulnerable paths to the same package.
+ * Count the advisories. Fail closed on registry errors, empty scans and contradictory exit
+ * status. The report's own counts can include several vulnerable paths to the same package.
  */
-export function parseAudit(data: unknown, exitCode?: number): Finding[] {
+export function countAudit(data: unknown, exitCode: number): number {
   const report = object(data);
   const metadata = object(report['metadata']);
   const total = metadata['totalDependencies'];
@@ -44,10 +42,10 @@ export function parseAudit(data: unknown, exitCode?: number): Finding[] {
     throw new InputError('The pnpm audit report does not confirm a completed scan.');
   }
   const counts = object(metadata['vulnerabilities']);
-  const findings = Object.values(object(report['advisories'])).map(finding);
-  for (const level of severityOrder) {
+  const found = Object.values(object(report['advisories'])).map(severityOf);
+  for (const level of severities) {
     const count = counts[level];
-    const described = findings.filter((item) => item.severity === level).length;
+    const described = found.filter((severity) => severity === level).length;
     if (
       typeof count !== 'number' ||
       !Number.isSafeInteger(count) ||
@@ -57,20 +55,18 @@ export function parseAudit(data: unknown, exitCode?: number): Finding[] {
       throw new InputError('Inconsistent pnpm audit severity counts.');
     }
   }
-  if (exitCode !== undefined && exitCode !== (findings.length ? 1 : 0)) {
+  if (exitCode !== (found.length ? 1 : 0)) {
     throw new InputError('The pnpm audit exit code disagrees with the report.');
   }
-  return findings.toSorted(
-    (a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity),
-  );
+  return found.length;
 }
 
 if (import.meta.main) {
   const [, , path, exitCode] = process.argv;
   try {
     if (!path || !exitCode) throw new InputError('Expected pnpm audit report path and exit code.');
-    const findings = parseAudit(JSON.parse(await readFile(path, 'utf8')), Number(exitCode));
-    console.log(`pnpm audit completed with ${findings.length} advisories.`);
+    const count = countAudit(JSON.parse(await readFile(path, 'utf8')), Number(exitCode));
+    console.log(`pnpm audit completed with ${count} advisories.`);
   } catch (error) {
     console.error(error instanceof InputError ? error.message : 'Cannot read pnpm audit report.');
     process.exitCode = 2;
