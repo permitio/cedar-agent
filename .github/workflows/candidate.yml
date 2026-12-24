@@ -61,7 +61,7 @@ jobs:
               exit 1
             }
           done
-      - name: Exercise workflow gates and notification payloads
+      - name: Exercise workflow gates, report checks and Slack steps
         run: pnpm test
       - name: Check actions for known advisories
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2

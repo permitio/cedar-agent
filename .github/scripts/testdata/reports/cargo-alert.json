@@ -1,0 +1,29 @@
+{
+  "lockfile": { "dependency-count": 12 },
+  "vulnerabilities": {
+    "found": true,
+    "count": 1,
+    "list": [
+      {
+        "advisory": { "id": "RUSTSEC-0000-0001", "title": "planted" },
+        "package": { "name": "demo-crate", "version": "1.2.0" }
+      }
+    ]
+  },
+  "warnings": {
+    "unmaintained": [
+      {
+        "kind": "unmaintained",
+        "advisory": { "id": "RUSTSEC-0000-0002", "title": "planted" },
+        "package": { "name": "demo-old", "version": "0.3.0" }
+      }
+    ],
+    "yanked": [
+      {
+        "kind": "yanked",
+        "advisory": null,
+        "package": { "name": "demo-gone", "version": "0.4.0" }
+      }
+    ]
+  }
+}

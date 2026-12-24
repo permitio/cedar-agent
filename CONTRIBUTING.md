@@ -9,7 +9,7 @@ Start with the [local example](README.md#try-an-authorization-check) and the
 Install rustup. The [toolchain file](rust-toolchain.toml) selects Rust, rustfmt and Clippy.
 The application builds and runs with Cargo. For the GitHub Actions checks, use Node.js 26.15.0
 and pnpm 12.29.0 as pinned in [package.json](package.json). Run pnpm from the repository root.
-The notification tests also use Git, Bash, curl and jq. They intercept network calls locally.
+The workflow tests also use Bash and jq. They make no network calls.
 
 ```sh
 cargo fetch --locked
@@ -48,13 +48,30 @@ cargo deny --locked check
 
 For an API change, add a request and an expected response to the tests. Update examples and
 OpenAPI field descriptions together. For a workflow change, test missing inputs and failed
-jobs. Preview the notifications offline with `node .github/scripts/slack-previews.ts`.
-Generated payloads stay out of Git. Never use live webhooks in tests.
+jobs. Never use live webhooks in tests.
 
 Open a pull request against `main`. Include the user-visible change, the issue it addresses and
 the checks you ran. The `CI` check combines the test, build and security jobs. The scheduled
 [Security workflow](.github/workflows/security.yml) checks dependencies, Git history and both
 platforms of the published `latest` and stable release images twice a week.
+
+### Slack messages
+
+The [`slack-notify`](https://github.com/permitio/actions/tree/main/slack-notify) action words
+and posts the Slack messages of three workflows:
+
+- `security.yml` posts the findings of its scans and what could not be scanned. When there is
+  nothing to report, it posts nothing.
+- `build_release.yml` posts each release, or that a release failed.
+- `ci.yml` posts that `CI` did not pass on `main`.
+
+To change a message, edit the `config` of its step. The README of the action lists the keys.
+With `dry-run: true` on the step the action posts nothing, sets the message as its output
+`payload`, and fails if the configuration is wrong. The run logs of this repository are public,
+so do not print the message of the security scan.
+
+The last step of each of these jobs posts a short text when the action did not start. Keep its
+script the same in every workflow. `slack-steps.test.ts` compares them and checks each `config`.
 
 ## How maintainers publish
 
