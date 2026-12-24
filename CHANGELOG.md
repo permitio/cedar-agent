@@ -3,7 +3,7 @@
 This history covers stable releases and the changes since the last one. See [GitHub releases] for
 tags and prereleases.
 
-## 1.0.0
+## 0.3.0
 
 Thanks for the requests and reports behind this version: @TheWix ([#34]), @luanya01 ([#26], [#27]),
 @kevinmichaelchen ([#20]), @dtrce ([#16]), @maxprofit ([#37]) and @kai-draft ([#44]).
@@ -12,7 +12,7 @@ Thanks for the requests and reports behind this version: @TheWix ([#34]), @luany
 
 This version moves from Cedar 2.5 to Cedar 4.16. It refuses mistakes that 0.2.2 ignored, at the
 start and in requests. Try it with your own settings, files and requests first. The Docker tag
-`latest` moves to 1.0.0 with the release. The calls that OPAL makes to the agent work as before.
+`latest` moves to 0.3.0 with the release. The calls that OPAL makes to the agent work as before.
 
 Start and settings:
 
@@ -27,7 +27,7 @@ Start and settings:
 - The Docker image runs as user 65532 and no longer as root, and has no shell. Make sure that this
   user can read the files you mount, and use HTTP probes.
 - Log lines have the form `<time> <LEVEL> <module>: <message>`. In 0.2.2 a dash followed the module.
-- The crate has one version for all platforms, `1.0.0`. Versions such as
+- The crate has one version for all platforms, `0.3.0`. Versions such as
   `0.2.2-aarch64-unknown-linux-gnu` end.
 
 Decisions:

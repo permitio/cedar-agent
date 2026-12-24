@@ -8,7 +8,7 @@ date.
 [CI] · [Releases] · [Docker Hub] · [crates.io] · [Changelog](CHANGELOG.md) ·
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache 2.0](LICENSE)
 
-If you use version 0.2.2 or older, read what [changes with 1.0.0](CHANGELOG.md) before you upgrade.
+If you use version 0.2.2 or older, read what [changes with 0.3.0](CHANGELOG.md) before you upgrade.
 
 ## Try it
 
@@ -76,7 +76,7 @@ name the version you want and do not follow `latest`.
 - Linux: `cedar-agent-<architecture>-unknown-linux-gnu.tar.gz` on the [releases][Releases] page.
 - Cargo: `cargo install --locked cedar-agent`
 
-Releases from 1.0.0 on have build attestations. Check a download with the GitHub CLI:
+Releases from 0.3.0 on have build attestations. Check a download with the GitHub CLI:
 
 ```sh
 gh attestation verify cedar-agent-x86_64-unknown-linux-gnu.tar.gz --repo permitio/cedar-agent
