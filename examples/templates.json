@@ -1,0 +1,6 @@
+[
+  {
+    "id": "read-document",
+    "content": "permit(principal in ?principal, action in [Action::\"get\", Action::\"list\"], resource == ?resource);"
+  }
+]

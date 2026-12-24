@@ -1,0 +1,7 @@
+[
+  {
+    "uid": { "type": "User", "id": "admin.2@domain.com" },
+    "attrs": {},
+    "parents": [{ "type": "Role", "id": "Admin" }]
+  }
+]

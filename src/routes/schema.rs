@@ -4,59 +4,73 @@ use rocket::serde::json::Json;
 use rocket::{delete, get, put, State};
 
 use crate::authn::ApiKey;
+use crate::body::TextBody;
 use crate::errors::response::AgentError;
-use cedar_policy::Schema as CedarSchema;
+use crate::routes::schema_body::SchemaBody;
+use crate::schemas::schema::{Schema, SchemaSyntaxError};
+use crate::store::StoreError;
+use crate::Store;
 
-use crate::schemas::schema::Schema as InternalSchema;
-use crate::services::{data::DataStore, policies::PolicyStore, schema::SchemaStore};
-
+/// Read the schema in its JSON form. Without a schema this is an empty object.
 #[openapi]
 #[get("/schema")]
-pub async fn get_schema(
-    _auth: ApiKey,
-    schema_store: &State<Box<dyn SchemaStore>>,
-) -> Result<Json<InternalSchema>, AgentError> {
-    Ok(Json::from(schema_store.get_internal_schema().await))
+pub fn get_schema(_auth: ApiKey, store: &State<Store>) -> Json<Schema> {
+    Json(store.snapshot().submitted_schema())
 }
 
+/// Replace the schema.
+///
+/// The stored policies and entities must fit it. The answer is its JSON form.
 #[openapi]
 #[put("/schema", format = "json", data = "<schema>")]
 pub async fn update_schema(
     _auth: ApiKey,
-    schema_store: &State<Box<dyn SchemaStore>>,
-    policy_store: &State<Box<dyn PolicyStore>>,
-    data_store: &State<Box<dyn DataStore>>,
-    schema: Json<InternalSchema>,
-) -> Result<Json<InternalSchema>, AgentError> {
-    let schema = schema.into_inner();
-    let cedar_schema = CedarSchema::try_from(schema.clone()).map_err(AgentError::bad_request)?;
-    let current_policies = policy_store.get_policies().await;
-    policy_store
-        .update_policies(current_policies, Some(cedar_schema.clone()))
-        .await
-        .map_err(|error| AgentError::BadRequest {
-            reason: format!("Existing policies invalid with the new schema: {error}"),
-        })?;
-    let current_entities = data_store.get_entities().await;
-    data_store
-        .update_entities(current_entities, Some(cedar_schema))
-        .await
-        .map_err(|error| AgentError::BadRequest {
-            reason: format!("Existing entities invalid with the new schema: {error}"),
-        })?;
-    schema_store
-        .update_schema(schema)
-        .await
-        .map(Json)
-        .map_err(AgentError::bad_request)
+    store: &State<Store>,
+    schema: SchemaBody,
+) -> Result<Json<Schema>, AgentError> {
+    let schema =
+        match schema {
+            SchemaBody::Schema(schema) => schema,
+            SchemaBody::NoObject => return Err(AgentError::bad_request(
+                "The body is not a JSON object. Send the Cedar schema syntax with Content-Type: text/plain.",
+            )),
+        };
+    Ok(Json(store.replace_schema(schema).await?))
 }
 
+/// Documented with [`update_schema`], since `OpenAPI` has one operation for both content types.
+#[openapi(skip)]
+#[put("/schema", format = "text/plain", data = "<text>")]
+pub async fn update_schema_from_text(
+    _auth: ApiKey,
+    store: &State<Store>,
+    text: TextBody,
+) -> Result<Json<Schema>, AgentError> {
+    let schema = Schema::from_cedar_syntax(text.into_inner())
+        .await
+        .map_err(|error| {
+            let advice = match error {
+                SchemaSyntaxError::Empty => ". To remove the schema, send DELETE /v1/schema",
+                SchemaSyntaxError::Json => ". Send it with Content-Type: application/json",
+                SchemaSyntaxError::TooDeep(_)
+                | SchemaSyntaxError::DeclarationTooDeep(_)
+                | SchemaSyntaxError::Invalid(_) => "",
+                SchemaSyntaxError::Interrupted(error) => {
+                    return StoreError::Interrupted(error).into();
+                }
+            };
+            AgentError::bad_request(format_args!("Invalid schema: {error}{advice}"))
+        })?;
+    Ok(Json(store.replace_schema(schema).await?))
+}
+
+/// Delete the schema. The submitted entities stay.
 #[openapi]
 #[delete("/schema")]
 pub async fn delete_schema(
     _auth: ApiKey,
-    schema_store: &State<Box<dyn SchemaStore>>,
+    store: &State<Store>,
 ) -> Result<status::NoContent, AgentError> {
-    schema_store.delete_schema().await;
+    store.delete_schema().await?;
     Ok(status::NoContent)
 }

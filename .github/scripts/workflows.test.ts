@@ -60,6 +60,7 @@ test('Dependabot uses only supported cooldowns for each ecosystem', () => {
   const cooldowns = dependabot.updates.map((entry) => [entry['package-ecosystem'], entry.cooldown]);
   assert.deepEqual(Object.fromEntries(cooldowns), {
     cargo: semver,
+    'rust-toolchain': defaults,
     docker: defaults,
     npm: semver,
     'github-actions': defaults,

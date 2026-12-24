@@ -55,9 +55,9 @@ jobs:
             echo "::error::The crate includes workflow tooling."
             exit 1
           fi
-          git ls-files tests 'examples/*.json' | while read -r file; do
+          git ls-files src tests examples | while read -r file; do
             grep -Fxq "$file" "$RUNNER_TEMP/crate-files" || {
-              echo "::error::Missing test or example file: $file"
+              echo "::error::Missing source, test or example file: $file"
               exit 1
             }
           done
@@ -110,8 +110,10 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           target="$ARCH-unknown-linux-musl"
           rustup target add "$target"
-          # psm builds native assembly with the runner's C compiler.
-          TARGET_CC=cc cargo auditable build --locked --release --target "$target" --bin cedar-agent
+          # C code for musl needs the headers of musl. Those of Ubuntu call functions it lacks.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends musl-tools
+          TARGET_CC=musl-gcc cargo auditable build --locked --release --target "$target" --bin cedar-agent
           cp "target/$target/release/cedar-agent" "container-$ARCH"
           file "container-$ARCH" | grep -E 'statically linked|static-pie linked'
       - name: Verify the portable source crate once

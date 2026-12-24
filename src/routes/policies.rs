@@ -1,117 +1,82 @@
-use cedar_policy::PolicySetError;
-
 use revolt_rocket_okapi::openapi;
 use rocket::response::status;
 use rocket::serde::json::Json;
 use rocket::{delete, get, post, put, State};
 
 use crate::authn::ApiKey;
+use crate::body::JsonBody;
 use crate::errors::response::AgentError;
 use crate::schemas::policies as schemas;
+use crate::store::{policy_set, StoreError};
+use crate::Store;
 
-use crate::services::policies::PolicyStore;
-use crate::services::schema::SchemaStore;
-
+/// List the policies and templates, without the template links.
 #[openapi]
 #[get("/policies")]
-pub async fn get_policies(
-    _auth: ApiKey,
-    policy_store: &State<Box<dyn PolicyStore>>,
-) -> Result<Json<Vec<schemas::Policy>>, AgentError> {
-    Ok(Json::from(policy_store.get_policies().await))
+pub fn get_policies(_auth: ApiKey, store: &State<Store>) -> Json<Vec<schemas::Policy>> {
+    Json(policy_set::list_policies(store.snapshot().policies()))
 }
 
+/// Read one policy or template.
 #[openapi]
 #[get("/policies/<id>")]
-pub async fn get_policy(
+pub fn get_policy(
     _auth: ApiKey,
     id: String,
-    policy_store: &State<Box<dyn PolicyStore>>,
+    store: &State<Store>,
 ) -> Result<Json<schemas::Policy>, AgentError> {
-    match policy_store.get_policy(&id).await {
-        Ok(policy) => Ok(Json::from(policy)),
-        Err(_) => Err(AgentError::NotFound {
-            id,
-            object: "policy",
-        }),
-    }
+    policy_set::find_policy(store.snapshot().policies(), &id)
+        .map(Json)
+        .ok_or_else(|| StoreError::PolicyNotFound(id).into())
 }
 
+/// Add a policy or template. The ID must not belong to a policy, template or link.
 #[openapi]
 #[post("/policies", format = "json", data = "<policy>")]
 pub async fn create_policy(
     _auth: ApiKey,
-    policy: Json<schemas::Policy>,
-    policy_store: &State<Box<dyn PolicyStore>>,
-    schema_store: &State<Box<dyn SchemaStore>>,
+    policy: JsonBody<schemas::Policy>,
+    store: &State<Store>,
 ) -> Result<Json<schemas::Policy>, AgentError> {
-    let policy = policy.into_inner();
-    let schema = schema_store.get_cedar_schema().await;
-
-    policy_store
-        .create_policy(&policy, schema)
-        .await
-        .map(Json)
-        .map_err(|error| {
-            if let Some(PolicySetError::AlreadyDefined(_)) = error.downcast_ref::<PolicySetError>()
-            {
-                AgentError::Duplicate {
-                    id: policy.id,
-                    object: "policy",
-                }
-            } else {
-                AgentError::bad_request(error)
-            }
-        })
+    Ok(Json(store.create_policy(policy.into_inner()).await?))
 }
 
+/// Replace all policies and templates.
+///
+/// The links of a template stay if it does. The links of a removed template are deleted.
 #[openapi]
 #[put("/policies", format = "json", data = "<policy>")]
 pub async fn update_policies(
     _auth: ApiKey,
-    policy: Json<Vec<schemas::Policy>>,
-    policy_store: &State<Box<dyn PolicyStore>>,
-    schema_store: &State<Box<dyn SchemaStore>>,
+    policy: JsonBody<Vec<schemas::Policy>>,
+    store: &State<Store>,
 ) -> Result<Json<Vec<schemas::Policy>>, AgentError> {
-    let schema = schema_store.get_cedar_schema().await;
-
-    policy_store
-        .update_policies(policy.into_inner(), schema)
-        .await
-        .map(Json)
-        .map_err(AgentError::bad_request)
+    Ok(Json(store.replace_policies(policy.into_inner()).await?))
 }
 
+/// Add a policy or template, or replace the one with this ID.
+///
+/// The links of a template stay and get its new text.
 #[openapi]
 #[put("/policies/<id>", format = "json", data = "<policy>")]
 pub async fn update_policy(
     _auth: ApiKey,
     id: String,
-    policy: Json<schemas::PolicyUpdate>,
-    policy_store: &State<Box<dyn PolicyStore>>,
-    schema_store: &State<Box<dyn SchemaStore>>,
+    policy: JsonBody<schemas::PolicyUpdate>,
+    store: &State<Store>,
 ) -> Result<Json<schemas::Policy>, AgentError> {
-    let schema = schema_store.get_cedar_schema().await;
-
-    policy_store
-        .update_policy(id, policy.into_inner(), schema)
-        .await
-        .map(Json)
-        .map_err(AgentError::bad_request)
+    let policy = schemas::Policy::from_policy_update(id, policy.into_inner());
+    Ok(Json(store.put_policy(policy).await?))
 }
 
+/// Delete one policy, or a template and its links.
 #[openapi]
 #[delete("/policies/<id>")]
 pub async fn delete_policy(
     _auth: ApiKey,
     id: String,
-    policy_store: &State<Box<dyn PolicyStore>>,
+    store: &State<Store>,
 ) -> Result<status::NoContent, AgentError> {
-    match policy_store.delete_policy(&id).await {
-        Ok(_p) => Ok(status::NoContent),
-        Err(_err) => Err(AgentError::NotFound {
-            id,
-            object: "Policy",
-        }),
-    }
+    store.delete_policy(id).await?;
+    Ok(status::NoContent)
 }

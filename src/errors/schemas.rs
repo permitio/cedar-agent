@@ -9,7 +9,10 @@ pub fn responses(gen: &mut OpenApiGenerator) -> Responses {
         ("400", "Invalid request"),
         ("401", "Unauthorized"),
         ("404", "Resource not found"),
-        ("409", "Duplicate policy ID"),
+        ("409", "ID already in use"),
+        ("413", "Request body over the size limit"),
+        ("422", "JSON of another shape than expected"),
+        ("500", "Internal error"),
     ] {
         let mut response = Response {
             description: title.to_owned(),

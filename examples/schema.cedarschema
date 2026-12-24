@@ -1,0 +1,9 @@
+// The same schema as schema.json, in the Cedar schema syntax.
+entity Role;
+entity User in [Role];
+entity Document;
+
+action create, delete, get, list, update appliesTo {
+  principal: [User, Role],
+  resource: [Document],
+};
