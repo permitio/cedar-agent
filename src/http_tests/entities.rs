@@ -462,10 +462,10 @@ async fn deleting_a_parent_keeps_the_edges_of_its_children() -> TestResult {
         Status::NoContent
     );
     assert_eq!(stored(&client).await?, json!([list[0], list[2]]));
-    for (group, expected) in [("staff", "Allow"), ("everyone", "Deny")] {
-        let group = uid("Group", group)?;
+    for (name, expected) in [("staff", "Allow"), ("everyone", "Deny")] {
+        let group = uid("Group", name)?;
         let decision = decide(&client, r#"User::"alice""#, r#"Action::"read""#, &group).await?;
-        assert_eq!(decision["decision"], expected, "{group}");
+        assert_eq!(decision["decision"], expected, "{name}");
     }
     assert_eq!(patch(&client, &json!([list[1]])).await, Status::Ok);
     let decision = decide(

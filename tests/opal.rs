@@ -472,9 +472,8 @@ fn the_log_level_applies_to_the_lines_about_requests() -> TestResult {
 fn no_log_level_shows_the_token_or_a_body() -> TestResult {
     let (_, errors) = output_at("trace")?;
     assert!(errors.contains("PUT /v1/policies/a.cedar"), "{errors}");
-    for secret in [TOKEN, "alice"] {
-        assert!(!errors.contains(secret), "{secret}: {errors}");
-    }
+    assert!(!errors.contains(TOKEN), "The log has the token");
+    assert!(!errors.contains("alice"), "The log has a body");
     Ok(())
 }
 
