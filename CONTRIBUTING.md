@@ -71,10 +71,10 @@ environment `release`. Scope the Docker Hub OIDC connection to that environment 
 The current workflow attaches Linux archives after the GitHub release is published. Immutable
 releases must stay disabled until the workflow can upload these assets to a draft first.
 
-1. Set the version in `Cargo.toml` and `Cargo.lock`, and remove "not released yet" from the
-   changelog. Use a merged commit with passing `CI`. The tag must match the version committed in
-   `Cargo.toml`, with an optional leading `v`. For prereleases, use an `alpha.N`, `beta.N` or `rc.N`
-   suffix after a hyphen and set the GitHub prerelease flag.
+1. Set the version in `Cargo.toml`, `Cargo.lock` and the changelog in the pull request that you
+   release. Publish the merged commit once its `CI` passed. The tag must match the version
+   committed in `Cargo.toml`, with an optional leading `v`. For prereleases, use an `alpha.N`,
+   `beta.N` or `rc.N` suffix after a hyphen and set the GitHub prerelease flag.
 2. The workflow builds a portable crate and GNU/Linux archives for x86-64 and ARM64. The
    two-platform image uses separate static musl binaries with an embedded Cargo dependency
    inventory. The workflow checks the candidate and verifies digests before publication.

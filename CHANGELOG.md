@@ -3,7 +3,10 @@
 This history covers stable releases and the changes since the last one. See [GitHub releases] for
 tags and prereleases.
 
-## 1.0.0 (not released yet)
+## 1.0.0
+
+Thanks for the requests and reports behind this version: @TheWix ([#34]), @luanya01 ([#26], [#27]),
+@kevinmichaelchen ([#20]), @dtrce ([#16]), @maxprofit ([#37]) and @kai-draft ([#44]).
 
 ### Before you upgrade from 0.2.2
 
@@ -85,6 +88,7 @@ Rust library:
   `POST /v1/is_authorized_partial` decides a request with unknown parts. The second one is
   experimental, needs a schema and limits how deep some `if` expressions nest. ([#20])
 - `--decision-authentication` sets a second token that opens only the endpoints for decisions.
+  ([#16])
 - The agent logs a warning when it starts without a token.
 - Request bodies can have 32 MiB, up from 1 MiB. `--max-body-size` changes the limit.
 - Cedar 4 adds `is`, `has` with a path such as `has a.b`, entity tags, `isEmpty`, `datetime` and
@@ -145,9 +149,12 @@ Updated the crate's license metadata.
 
 Initial public release of the Cedar authorization server.
 
+[#16]: https://github.com/permitio/cedar-agent/discussions/16
 [#20]: https://github.com/permitio/cedar-agent/issues/20
 [#26]: https://github.com/permitio/cedar-agent/issues/26
 [#27]: https://github.com/permitio/cedar-agent/issues/27
 [#34]: https://github.com/permitio/cedar-agent/issues/34
+[#37]: https://github.com/permitio/cedar-agent/issues/37
+[#44]: https://github.com/permitio/cedar-agent/issues/44
 [Cedar changelog]: https://github.com/cedar-policy/cedar/blob/main/cedar-policy/CHANGELOG.md
 [GitHub releases]: https://github.com/permitio/cedar-agent/releases
