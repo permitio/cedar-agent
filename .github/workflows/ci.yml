@@ -79,26 +79,30 @@ jobs:
       ${{ always() && github.event_name == 'push' && github.repository == 'permitio/cedar-agent'
           && needs.ci.result != 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Report the CI failure
+        id: post
+        if: ${{ always() }}
+        uses: permitio/actions/slack-notify@6b18f2be28883bd66ee2efdf44cdf98fa789cc4d # v1.0.0
+        with:
+          webhook-url: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          message: checks
+          needs: ${{ toJSON(needs) }}
+          config: |
+            { "title": "CI" }
+      # The action did not start, so nothing was posted. See the last step of security.yml.
+      - name: Post that the message was not posted
+        if: ${{ always() && steps.post.outputs.outcome == '' }}
         env:
           WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          RESULT: ${{ needs.ci.result }}
+          TEXT: >-
+            :rotating_light: CI of ${{ github.repository }} did not pass on main. The CI job ended
+            with ${{ needs.ci.result }}.
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [[ ! $WEBHOOK =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
-            echo '::error::Set PERMITIO_RND_SLACK_WEBHOOK_URL to a valid Slack webhook.'
-            exit 1
-          fi
-          case $RESULT in
-            failure) ended=failed ;;
-            cancelled) ended="was cancelled" ;;
-            *) ended="did not run" ;;
-          esac
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          jq -n --arg ended "$ended" --arg url "$url" \
-            '{text: ":rotating_light: cedar-agent CI \($ended) on main. <\($url)|View run>"}' |
-            curl --fail --silent --show-error --max-time 10 --proto '=https' \
+          jq -n --arg text "$TEXT <$RUN|View the run>" '{text: $text}' |
+            curl --fail --silent --show-error --proto '=https' --max-time 10 --retry 2 \
               --header 'Content-Type: application/json' --data-binary @- \
               --config <(printf 'url = "%s"\n' "$WEBHOOK") >/dev/null

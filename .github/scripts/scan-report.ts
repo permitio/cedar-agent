@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { InputError } from '#scripts/slack';
-import type { Finding } from '#scripts/pnpm-audit';
+import { InputError } from '#scripts/pnpm-audit';
 
-const severityOrder = ['critical', 'high', 'moderate', 'low', 'unknown'] as const;
-export type Advisory = Omit<Finding, 'severity'> & { severity: Finding['severity'] | 'unknown' };
+const imageSeverities = ['critical', 'high', 'medium', 'low', 'unknown'];
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -22,54 +20,44 @@ function text(value: unknown) {
   return value;
 }
 
-function score(value: unknown): Advisory['severity'] {
-  if (value === undefined) return 'unknown';
-  const n = Number(text(value));
-  if (!Number.isFinite(n) || n < 0 || n > 10) throw new InputError('Invalid CVSS score.');
-  if (n >= 9) return 'critical';
-  if (n >= 7) return 'high';
-  if (n >= 4) return 'moderate';
-  return n > 0 ? 'low' : 'unknown';
+function requireCrate(entry: Record<string, unknown>) {
+  const crate = object(entry['package']);
+  text(crate['name']);
+  text(crate['version']);
 }
 
-function sorted(findings: Advisory[]) {
-  const rank = (item: Advisory) => severityOrder.findIndex((level) => level === item.severity);
-  return findings.toSorted((a, b) => rank(a) - rank(b));
-}
-
-/** Validate the cargo-audit SARIF run and cross-check the tool's exit status. */
-export function parseCargo(data: unknown, exitCode?: number): Advisory[] {
-  const runs = items(object(data)['runs']);
-  const [run] = runs;
-  if (!run || runs.length !== 1) throw new InputError('Expected one Cargo audit run.');
-  const driver = object(object(run['tool'])['driver']);
-  if (driver['name'] !== 'cargo-audit') throw new InputError('Unexpected SARIF driver.');
-  const rules = new Map(items(driver['rules']).map((rule) => [text(rule['id']), rule]));
-  const results = items(run['results']);
-  const findings = results.map((item) => {
-    const id = text(item['ruleId']);
-    const rule = object(rules.get(id));
-    const properties = object(rule['properties']);
-    const severity = score(properties['security-severity']);
-    const fingerprint = object(item['partialFingerprints'])['cargo-audit/advisory-fingerprint'];
-    const [ref, name, version] = text(fingerprint).split(':');
-    if (ref !== id || !name || !version || !['error', 'warning'].includes(text(item['level']))) {
-      throw new InputError('Inconsistent Cargo advisory.');
-    }
-    return { id, name, severity };
-  });
-  if (new Set(findings.map((item) => item.id)).size !== rules.size) {
-    throw new InputError('Cargo audit returned rules without corresponding results.');
+/** Count what `cargo audit --json` found and cross-check the tool's exit status. */
+export function countCargo(data: unknown, exitCode: number): number {
+  const report = object(data);
+  const crates = object(report['lockfile'])['dependency-count'];
+  if (typeof crates !== 'number' || !Number.isSafeInteger(crates) || crates < 1) {
+    throw new InputError('Cargo audit scanned no crates.');
   }
-  const vulnerable = results.some((item) => item['level'] === 'error');
-  if (exitCode !== undefined && exitCode !== (vulnerable ? 1 : 0)) {
+  const { found, count, list } = object(report['vulnerabilities']);
+  const vulnerable = items(list);
+  if (count !== vulnerable.length || found !== vulnerable.length > 0) {
+    throw new InputError('Inconsistent Cargo audit counts.');
+  }
+  for (const entry of vulnerable) {
+    requireCrate(entry);
+    text(object(entry['advisory'])['id']);
+  }
+  const warnings = Object.entries(object(report['warnings'])).flatMap(([kind, entries]) =>
+    items(entries).map((entry) => ({ kind, entry })),
+  );
+  for (const { kind, entry } of warnings) {
+    requireCrate(entry);
+    // Only a yanked version has no advisory.
+    if (kind !== 'yanked') text(object(entry['advisory'])['id']);
+  }
+  if (exitCode !== (vulnerable.length ? 1 : 0)) {
     throw new InputError('Cargo audit exit code disagrees with the report.');
   }
-  return sorted(findings);
+  return vulnerable.length + warnings.length;
 }
 
-/** Require an image inventory, including packages, even on a clean scan. */
-export function parseImage(data: unknown): Advisory[] {
+/** Count an image's vulnerabilities. Require its package inventory even on a clean scan. */
+export function countImage(data: unknown): number {
   const report = object(data);
   if (report['SchemaVersion'] !== 2 || report['ArtifactType'] !== 'container_image') {
     throw new InputError('Expected a Trivy image report.');
@@ -78,19 +66,17 @@ export function parseImage(data: unknown): Advisory[] {
   if (!results.some((result) => items(result['Packages'] ?? []).length > 0)) {
     throw new InputError('Trivy scanned no packages.');
   }
-  const findings = results.flatMap((result) =>
-    items('Vulnerabilities' in result ? result['Vulnerabilities'] : []).map((item) => {
-      const id = text(item['VulnerabilityID']);
-      const name = text(item['PkgName']);
-      const level = text(item['Severity']).toLowerCase();
-      const severity = severityOrder.find(
-        (candidate) => candidate === (level === 'medium' ? 'moderate' : level),
-      );
-      if (!severity) throw new InputError('Invalid Trivy severity.');
-      return { id, name, severity };
-    }),
+  const found = results.flatMap((result) =>
+    items('Vulnerabilities' in result ? result['Vulnerabilities'] : []),
   );
-  return sorted(findings);
+  for (const item of found) {
+    text(item['VulnerabilityID']);
+    text(item['PkgName']);
+    if (!imageSeverities.includes(text(item['Severity']).toLowerCase())) {
+      throw new InputError('Invalid Trivy severity.');
+    }
+  }
+  return found.length;
 }
 
 if (import.meta.main) {
@@ -100,8 +86,8 @@ if (import.meta.main) {
       throw new InputError('Expected scanner kind, path and (for cargo) exit code.');
     }
     const report: unknown = JSON.parse(await readFile(path, 'utf8'));
-    const results = kind === 'cargo' ? parseCargo(report, Number(exitCode)) : parseImage(report);
-    console.log(`Scan completed with ${results.length} findings.`);
+    const count = kind === 'cargo' ? countCargo(report, Number(exitCode)) : countImage(report);
+    console.log(`Scan completed with ${count} findings.`);
   } catch (error) {
     console.error(error instanceof InputError ? error.message : 'Cannot read scanner report.');
     process.exitCode = 2;
