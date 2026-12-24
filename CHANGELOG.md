@@ -3,7 +3,7 @@
 This history covers stable releases and the changes since the last one. See [GitHub releases] for
 tags and prereleases.
 
-## 0.3.0
+## 0.3.0 (2026-12-24)
 
 Thanks for the requests and reports behind this version: @TheWix ([#34]), @luanya01 ([#26], [#27]),
 @kevinmichaelchen ([#20]), @dtrce ([#16]), @maxprofit ([#37]) and @kai-draft ([#44]).
