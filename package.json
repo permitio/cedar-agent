@@ -12,7 +12,7 @@
     "test": "node --test .github/scripts/*.test.ts"
   },
   "devDependencies": {
-    "@j178/prek": "0.6.1",
+    "@j178/prek": "0.6.2",
     "@types/node": "26.6.12",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
